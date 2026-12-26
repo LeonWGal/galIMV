@@ -22,9 +22,9 @@ Explore AI image collections and read the prompts and generation metadata stored
 
 ## Start with a collection
 
-Download the [previous Windows x64 build (1.2.0)](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0). Run the single-file portable EXE, or extract the portable ZIP. For version 2.0.0, see [Build from source](#build-from-source).
+**Windows x64 · 2.0.0** · [EXE](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/galIMV-2.0.0-Windows-x64-Portable.exe) · [ZIP](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/galIMV-2.0.0-Windows-x64-Portable.zip) · [SHA-256](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/SHA256SUMS.txt)
 
-1. Run `galIMV-1.2.0-Windows-x64-Portable.exe`, or extract the ZIP and open `galIMV.exe` from its `galIMV` folder.
+1. Run `galIMV-2.0.0-Windows-x64-Portable.exe`, or extract the ZIP and open `galIMV.exe` from its `galIMV` folder.
 2. Select **Open** (`Ctrl+O`) and choose an image folder. The gallery scans it in the background.
 3. Select a thumbnail. Its preview, prompt, and available generation details appear in the inspector.
 

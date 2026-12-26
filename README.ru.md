@@ -20,13 +20,13 @@
 
 Просматривайте коллекции AI-изображений и читайте промпты и параметры, сохранённые в файлах. Откройте папку, отфильтруйте галерею и изучите изображение в боковом инспекторе.
 
-[Предыдущая сборка для Windows x64 · v1.2.0](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0)
+**Windows x64 · 2.0.0** · [EXE](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/galIMV-2.0.0-Windows-x64-Portable.exe) · [ZIP](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/galIMV-2.0.0-Windows-x64-Portable.zip) · [SHA-256](https://github.com/LeonWGal/galIMV/releases/download/v2.0.0/SHA256SUMS.txt)
 
 ## Начните с коллекции
 
-Для версии 2.0.0 см. [инструкцию сборки](#соберите-из-исходников).
+Для запуска из исходников см. [инструкцию сборки](#соберите-из-исходников).
 
-1. Запустите `galIMV-1.2.0-Windows-x64-Portable.exe` или распакуйте ZIP и откройте `galIMV.exe` из папки `galIMV`.
+1. Запустите `galIMV-2.0.0-Windows-x64-Portable.exe` или распакуйте ZIP и откройте `galIMV.exe` из папки `galIMV`.
 2. Нажмите **Открыть** (`Ctrl+O`) и выберите папку с изображениями. Галерея сканирует её в фоне.
 3. Выберите миниатюру. В инспекторе появятся превью, промпт и доступные параметры генерации.
 
