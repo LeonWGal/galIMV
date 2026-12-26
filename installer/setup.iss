@@ -1,6 +1,6 @@
 ; Script generated for galIMV Windows Installer
 #define MyAppName "galIMV"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "LeonWGal"
 #define MyAppExeName "galIMV.exe"
 #define MyLauncherName "galIMV.exe"

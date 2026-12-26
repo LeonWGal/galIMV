@@ -1,8 +1,8 @@
-<h1 align="center">galIMV Image Metadata Viewer</h1>
+<h1 align="center">galIMV 2.0.0</h1>
 
 <p align="center">Галерея изображений · C++ / Qt Quick<br /><a href="README.md">English</a> · <strong>Русский</strong></p>
 
-![Галерея и инспектор galIMV в тёмной теме](docs/screenshots/readme/ru/gallery-dark.png)
+![galIMV · Обсидиан · Cyan](docs/screenshots/readme/ru/gallery-dark.png)
 
 <p align="center">
   <img src="docs/assets/badges/cpp.svg" alt="C++20" height="26" />
@@ -20,11 +20,11 @@
 
 Просматривайте коллекции AI-изображений и читайте промпты и параметры, сохранённые в файлах. Откройте папку, отфильтруйте галерею и изучите изображение в боковом инспекторе.
 
-[Windows x64 · v1.2.0](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0)
+[Предыдущая сборка для Windows x64 · v1.2.0](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0)
 
 ## Начните с коллекции
 
-Нужна подготовленная Windows-сборка. Для исходников см. [инструкцию сборки](#соберите-из-исходников).
+Для версии 2.0.0 см. [инструкцию сборки](#соберите-из-исходников).
 
 1. Запустите `galIMV-1.2.0-Windows-x64-Portable.exe` или распакуйте ZIP и откройте `galIMV.exe` из папки `galIMV`.
 2. Нажмите **Открыть** (`Ctrl+O`) и выберите папку с изображениями. Галерея сканирует её в фоне.
@@ -48,9 +48,9 @@
 
 ## Настройте рабочее пространство
 
-Выберите светлую или тёмную тему и один из 12 акцентов Lobe. Иконка программы меняет цвет вместе с акцентом. Стеклянные панели и Aurora дополняют галерею; семь пар материалов связывают подтоны вроде угля и выцветшей бумаги. Есть отдельная пара чистого чёрного и белого.
+В настройках оформления доступны 12 акцентов Lobe и 8 пар подтонов. На верхнем снимке выбран «Обсидиан» с Cyan, ниже — «Выцветшая бумага» с Orange. Цвет стекла следует за подтоном. Стекло и аврору можно отключать по отдельности.
 
-![Светлая тема galIMV с подложкой выцветшей бумаги и Aurora](docs/screenshots/readme/ru/gallery-light.png)
+![galIMV · Выцветшая бумага · Orange](docs/screenshots/readme/ru/gallery-light.png)
 
 ![Материальные подтоны и акцентные цвета в настройках galIMV](docs/screenshots/readme/ru/appearance.png)
 

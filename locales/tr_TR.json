@@ -235,6 +235,7 @@
     "key_hold_mouse": "Fareyi basılı tut"
   },
   "ux": {
+    "deleting": "Görseller kaldırılıyor…",
     "library": "Kütüphane",
     "search": "Kütüphanede ara",
     "reset_filters": "Filtreleri sıfırla",

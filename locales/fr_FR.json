@@ -235,6 +235,7 @@
     "key_hold_mouse": "Maintenir la souris"
   },
   "ux": {
+    "deleting": "Suppression des images…",
     "library": "Bibliothèque",
     "search": "Rechercher dans la bibliothèque",
     "reset_filters": "Réinitialiser les filtres",

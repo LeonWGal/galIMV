@@ -1,5 +1,6 @@
 import QtQuick
 import "DesignSystem.js" as UI
+import "GalTheme.js" as Gal
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
@@ -26,10 +27,10 @@ ApplicationWindow {
 
     // Signature Accent Colors Palette - Lobe
     readonly property var lobeColors: UI.design.accents
-    property color lobeAccent: "#1677ff"
-    property string lobeAccentName: "Lobe Blue"
+    property color lobeAccent: Gal.accentFor(Gal.defaultAccent).dark
+    property string lobeAccentName: UI.design.brand.defaultAccent
     property bool appearanceReady: false
-    readonly property var backgroundTones: UI.neutralTones
+    readonly property var backgroundTones: Gal.tones
     property string backgroundToneName: "zinc"
     onBackgroundToneNameChanged: if(appearanceReady)gallery.saveSetting("ui/backgroundToneName",backgroundToneName)
 
@@ -56,7 +57,7 @@ ApplicationWindow {
     property real glassChroma: 0.18
 
     // Aurora Borealis Settings & Dynamic Harmonic Color Palettes
-    property bool enableAurora: true
+    property bool enableAurora: false
     onEnableAuroraChanged: gallery.saveSetting("ui/enableAurora", enableAurora)
     property real auroraIntensity: 0.70
     property bool auroraAnimated: true
@@ -96,40 +97,25 @@ ApplicationWindow {
     }
     readonly property color darkToneColor: toneColorFor(backgroundToneName,true,bgDarkness)
     readonly property color lightToneColor: toneColorFor(backgroundToneName,false,lightBrightness)
-    readonly property real darkToneR: darkToneColor.r
-    readonly property real darkToneG: darkToneColor.g
-    readonly property real darkToneB: darkToneColor.b
-    readonly property real lightToneR: lightToneColor.r
-    readonly property real lightToneG: lightToneColor.g
-    readonly property real lightToneB: lightToneColor.b
+    readonly property var paletteRoles: isDarkTheme ? UI.design.colors.dark : UI.design.colors.light
 
-    // Direct Reactive Color Palette for both Dark & Light Themes
-    readonly property color bgApp: isDarkTheme ?
-        Qt.rgba(darkToneR, darkToneG, darkToneB, 1.0) :
-        Qt.rgba(lightToneR, lightToneG, lightToneB, 1.0)
+    function toneSurface(role, opacity) {
+        const base = Qt.color(paletteRoles.canvas);
+        const color = Qt.color(paletteRoles[role]);
+        const tone = isDarkTheme ? darkToneColor : lightToneColor;
+        return Qt.rgba(Math.max(0, Math.min(1, color.r + tone.r - base.r)),
+                       Math.max(0, Math.min(1, color.g + tone.g - base.g)),
+                       Math.max(0, Math.min(1, color.b + tone.b - base.b)), opacity);
+    }
 
-    readonly property color bgSurface: isDarkTheme ?
-        Qt.rgba(Math.min(1.0, darkToneR + 0.04), Math.min(1.0, darkToneG + 0.04), Math.min(1.0, darkToneB + 0.06), enableGlass ? Math.min(0.70, glassOpacity * 0.65) : 1.0) :
-        (enableGlass ? Qt.rgba(Math.min(1.0, lightToneR + 0.02), Math.min(1.0, lightToneG + 0.02), Math.min(1.0, lightToneB + 0.02), Math.min(0.72, glassOpacity * 0.66)) : Qt.rgba(Math.min(1.0, lightToneR + 0.01), Math.min(1.0, lightToneG + 0.01), Math.min(1.0, lightToneB + 0.01), 1.0))
-
-    readonly property color bgCard: isDarkTheme ?
-        Qt.rgba(Math.min(1.0, darkToneR + 0.07), Math.min(1.0, darkToneG + 0.07), Math.min(1.0, darkToneB + 0.10), enableGlass ? Math.min(0.72, glassOpacity * 0.68) : 1.0) :
-        (enableGlass ? Qt.rgba(Math.min(1.0, lightToneR - 0.01), Math.min(1.0, lightToneG - 0.01), Math.min(1.0, lightToneB - 0.01), Math.min(0.78, glassOpacity * 0.72)) : Qt.rgba(Math.max(0.0, lightToneR - 0.02), Math.max(0.0, lightToneG - 0.02), Math.max(0.0, lightToneB - 0.02), 1.0))
-
-    // Solid input surfaces keep text legible while surrounding panels retain glass.
-    readonly property color bgInput: isDarkTheme ?
-        Qt.rgba(Math.min(1.0,darkToneR+0.03),Math.min(1.0,darkToneG+0.03),Math.min(1.0,darkToneB+0.04),1.0) :
-        Qt.rgba(Math.min(1.0,lightToneR+0.02),Math.min(1.0,lightToneG+0.02),Math.min(1.0,lightToneB+0.02),1.0)
-
-    readonly property color bgGlassPanel: enableGlass ? 
-        (isDarkTheme ? 
-            Qt.rgba(Math.min(1.0, darkToneR + 0.03), Math.min(1.0, darkToneG + 0.03), Math.min(1.0, darkToneB + 0.05), Math.min(0.78, glassOpacity * 0.74)) : 
-            Qt.rgba(Math.min(1.0, lightToneR), Math.min(1.0, lightToneG), Math.min(1.0, lightToneB), Math.min(0.80, glassOpacity * 0.76))) : 
-        bgSurface
-
-    readonly property color borderSubtle: isDarkTheme ?
-        (enableGlass ? Qt.rgba(1.0, 1.0, 1.0, 0.14 + (bgDarkness * 0.14)) : Qt.rgba(0.20 + bgDarkness, 0.20 + bgDarkness, 0.23 + bgDarkness, 1.0)) :
-        (enableGlass ? Qt.rgba(0.0, 0.0, 0.0, 0.09 + (lightBrightness * 0.12)) : Qt.rgba(0.86 - lightBrightness, 0.86 - lightBrightness, 0.88 - lightBrightness, 1.0))
+    readonly property color bgApp: isDarkTheme ? darkToneColor : lightToneColor
+    readonly property color bgSurface: toneSurface("surface", enableGlass ? Math.min(0.70, glassOpacity * 0.65) : 1)
+    readonly property color bgCard: toneSurface("card", enableGlass ? Math.min(0.72, glassOpacity * 0.68) : 1)
+    readonly property color bgRaised: toneSurface("raised", 1)
+    readonly property color bgInput: toneSurface("input", 1)
+    readonly property color borderSubtle: enableGlass
+        ? (isDarkTheme ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.11))
+        : toneSurface("border", 1)
 
     readonly property color borderSpecular: {
         if (!enableSpecular || !enableGlass) return "transparent";
@@ -138,24 +124,27 @@ ApplicationWindow {
     }
     readonly property color borderHighlight: isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.28) : Qt.rgba(0.0, 0.0, 0.0, 0.24)
 
-    readonly property color borderFocus: lobeAccent
+    readonly property var activeAccent: accentDefinition(lobeAccentName) || Gal.accentFor(Gal.defaultAccent)
+    readonly property color accentInk: isDarkTheme ? activeAccent.darkText : activeAccent.lightText
+    readonly property color borderFocus: accentInk
     readonly property color accentDanger: "#ef4444"
     readonly property color textPrimary: isDarkTheme ? UI.design.colors.dark.text : UI.design.colors.light.text
     readonly property color textSecondary: isDarkTheme ? UI.design.colors.dark.secondary : UI.design.colors.light.secondary
     readonly property color textMuted: isDarkTheme ? (bgDarkness > 0.20 ? "#d0d0da" : UI.design.colors.dark.muted) : UI.design.colors.light.muted
 
     // Typography
-    readonly property string fontMain: Qt.platform.os === "windows" ? "Segoe UI" : Qt.application.font.family
+    readonly property var typography: Gal.typography
+    readonly property string fontMain: Gal.interfaceFont()
     readonly property string fontMono: Qt.platform.os === "windows" ? "Consolas" : "monospace"
     font.family: fontMain
-    font.pixelSize: 13
+    font.pixelSize: typography.secondary
 
     // Layout & Viewport Settings
     property bool autoColumns: true
     property int manualColumns: 5
     property int columnCount: autoColumns ? Math.max(1, Math.round(viewportArea.width / 240)) : manualColumns
     property int itemSpacing: 0 // 0px seamless masonry wall
-    property real columnWidth: (viewportArea.width - ((columnCount - 1) * itemSpacing)) / columnCount
+    property real columnWidth: (masonryFlickable.width - ((columnCount - 1) * itemSpacing)) / columnCount
 
     // Modal & Dialog state
     property bool settingsModalOpen: false
@@ -165,6 +154,7 @@ ApplicationWindow {
     property real modalZoomScale: 1.0
     property bool showModalPromptSheet: false
     property int activeSettingsTab: 0 // 0: Appearance, 1: Grid, 2: File Ops, 3: Language, 4: About
+    onActiveSettingsTabChanged: settingsFlickable.contentY = settingsFlickable.originY
     property var collapsedGroups: ({})
     function isGroupCollapsed(key) { return !!collapsedGroups[key] }
     function toggleGroupCollapsed(key) {
@@ -258,11 +248,16 @@ ApplicationWindow {
         lobeAccentName=option.name;lobeAccent=accentColorFor(option);
     }
     function applySelectedAccent() {
-        const option=accentDefinition(lobeAccentName)||accentDefinition("Lobe Blue");
+        const option=accentDefinition(lobeAccentName)||accentDefinition(UI.design.brand.defaultAccent);
         if(option){lobeAccentName=option.name;lobeAccent=accentColorFor(option);}
     }
 
-    function getAccentContrastColor(c) { return UI.textOn(c ? c : root.lobeAccent) }
+    function getAccentContrastColor(c) {
+        const color = c || root.lobeAccent;
+        if (String(color) === activeAccent.dark) return activeAccent.darkInk;
+        if (String(color) === activeAccent.light) return activeAccent.lightInk;
+        return UI.textOn(color);
+    }
     function sharedIconSource(name,color) { return UI.iconSource(name,color) }
 
     function dismissHoverPreviewDelayed() {
@@ -336,8 +331,7 @@ ApplicationWindow {
     // Restore Saved UI Preferences on Startup
     Component.onCompleted: {
         root.isDarkTheme = gallery.loadSetting("ui/isDarkTheme", true)
-        root.lobeAccent = gallery.loadSetting("ui/lobeAccent", "#1677ff")
-        root.lobeAccentName = gallery.loadSetting("ui/lobeAccentName", "Lobe Blue")
+        root.lobeAccentName = gallery.loadSetting("ui/lobeAccentName", UI.design.brand.defaultAccent)
         root.appearanceReady=true;root.applySelectedAccent()
         root.glassOpacity=Math.max(0.3,Math.min(1,gallery.loadSetting("ui/glassOpacity",0.72)))
         root.glassBlurAmount=Math.max(0.1,Math.min(1,gallery.loadSetting("ui/glassBlurAmount",0.82)))
@@ -355,7 +349,7 @@ ApplicationWindow {
         root.updateApplicationIcon();
         root.enableGlass = gallery.loadSetting("ui/enableGlass", true)
         root.enableSpecular = gallery.loadSetting("ui/enableSpecular", true)
-        root.enableAurora = gallery.loadSetting("ui/enableAurora", true)
+        root.enableAurora = gallery.loadSetting("ui/enableAurora", false)
         root.auroraIntensity = Math.max(0, Math.min(1, gallery.loadSetting("ui/auroraIntensity", 0.70)))
         root.auroraAnimated = gallery.loadSetting("ui/auroraAnimated", true)
         root.autoColumns = gallery.loadSetting("ui/autoColumns", true)
@@ -426,12 +420,12 @@ ApplicationWindow {
     readonly property bool galleryShortcutsEnabled: !settingsModalOpen && !dialogOpen && !isInputFocused &&
                                                     (activeFocusItem === mainContent || activeFocusItem === null)
     property string pendingRevealPath: ""
-    readonly property bool libraryBusy: gallery.isLoading || gallery.isFiltering
+    readonly property bool libraryBusy: gallery.isLoading || gallery.isFiltering || gallery.isDeleting
     readonly property string libraryStatusText: {
+        if (gallery.isDeleting) return root.tr("ux.deleting", root.tr("ux.updating_short", "Updating…"))
         if (gallery.isFiltering && !gallery.isLoading) return root.tr("ux.filtering", "Updating results…")
         if (gallery.isLoading) {
-            var percent = Math.round(gallery.scanProgress * 100)
-            return (gallery.scanStatus || root.tr("status.scanning", "Scanning...")) + (percent > 0 ? " (" + percent + "%)" : "")
+            return gallery.scanStatus || root.tr("status.scanning", "Scanning...")
         }
         if (gallery.totalCount > 0)
             return root.tr("status.library_indexed", "Library indexed:") + " " + gallery.totalCount + " " + root.tr("gallery.items", "items")
@@ -515,7 +509,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+O"
-        enabled: !root.settingsModalOpen && !root.dialogOpen
+        enabled: !root.settingsModalOpen && !root.dialogOpen && !gallery.isDeleting
         onActivated: folderDialog.open()
     }
 
@@ -744,7 +738,7 @@ ApplicationWindow {
                 LobeButton {
                     objectName: "inspectorWelcomeAction"
                     Layout.fillWidth: true; Layout.topMargin: 8
-                    type: "primary"
+                    type: gallery.filteredCount > 0 ? "primary" : "default"
                     iconName: gallery.filteredCount > 0 ? "image" : (root.hasActiveFilters ? "filter" : "folder-open")
                     text: gallery.filteredCount > 0 ? root.tr("ux.inspect_first", "Inspect first image") :
                           (root.hasActiveFilters ? root.tr("ux.reset_filters", "Reset filters") : root.tr("ux.open_folder", "Open folder"))
@@ -1067,15 +1061,16 @@ ApplicationWindow {
                             (root.isDarkTheme ? Qt.rgba(0.18, 0.18, 0.25, 0.92) : Qt.rgba(0.92, 0.92, 0.96, 0.95)) : 
                             (root.isDarkTheme ? Qt.rgba(0.10, 0.10, 0.14, 0.85) : Qt.rgba(1.0, 1.0, 1.0, 0.88))
                     }
-                    return lobeBtn.hovered ? (root.isDarkTheme ? "#2c2c38" : "#dedee4") : root.bgCard
+                    return lobeBtn.hovered ? (root.bgRaised) : root.bgCard
                 }
             }
 
             color: baseColor
-            Behavior on color { ColorAnimation { duration: 130 } }
+            Behavior on color { ColorAnimation { duration: UI.design.metrics.motion } }
 
             border.color: {
-                if (lobeBtn.visualFocus) return root.borderFocus
+                if (lobeBtn.visualFocus)
+                    return lobeBtn.type === "primary" ? root.getAccentContrastColor(baseColor) : root.borderFocus
                 if (lobeBtn.type === "primary") return Qt.darker(lobeBtn.accentColor, 1.15)
                 if (lobeBtn.type === "danger") return root.isDarkTheme ? "#5c2424" : "#fca5a5"
                 if (lobeBtn.type === "ghost" || lobeBtn.type === "text") return "transparent"
@@ -1176,7 +1171,7 @@ ApplicationWindow {
                             (root.isDarkTheme ? Qt.rgba(0.22, 0.22, 0.30, 0.95) : Qt.rgba(0.90, 0.90, 0.95, 0.95)) : 
                             (root.isDarkTheme ? Qt.rgba(0.12, 0.12, 0.16, 0.85) : Qt.rgba(1.0, 1.0, 1.0, 0.88))
                     }
-                    return iconMouse.containsMouse ? (root.isDarkTheme ? "#2c2c38" : "#dedee4") : root.bgCard
+                    return iconMouse.containsMouse ? (root.bgRaised) : root.bgCard
                 } else {
                     // ghost
                     return iconMouse.containsMouse ? (root.isDarkTheme ? "#2c2c38" : "#e5e5eb") : "transparent"
@@ -1407,26 +1402,31 @@ ApplicationWindow {
         }
     }
 
+    component OverlayGlass: FrostedPanel {
+        sourceScene: root.activeModalUrl !== "" ? modalFlickable : mainContent
+        glassEnabled: root.enableGlass
+        dark: root.isDarkTheme
+        specular: root.enableSpecular
+        tintColor: root.bgSurface
+        accent: root.lobeAccent
+        amount: root.glassBlurAmount
+        opacityLevel: 0.62 + root.glassOpacity * 0.28
+        tintStrength: root.glassTintStrength
+        backdropSaturation: -0.24 + root.glassChroma * 0.30
+        captureLive: root.visible && root.visibility !== Window.Minimized
+        radius: 8
+    }
+
     // Context Menu for image cards (Global / Root accessible)
     Menu {
         id: cardContextMenu
+        objectName: "cardContextMenu"
+        popupType: Popup.Item
         property int filteredIndex: -1
         property string filePath: ""
         onAboutToShow: filePath = gallery.pathAt(filteredIndex)
 
-        background: Rectangle {
-            implicitWidth: 190
-            color: root.bgGlassPanel
-            border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.14) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : root.borderSubtle
-            border.width: 1
-            radius: 8
-            clip: true
-            SurfaceSheen {
-                anchors.fill: parent
-                cornerRadius: parent.radius || 0
-                highlightColor: root.borderSpecular
-            }
-        }
+        background: OverlayGlass { implicitWidth: 190 }
 
         delegate: MenuItem {
             id: cMenuItem
@@ -1456,6 +1456,7 @@ ApplicationWindow {
         }
         Action {
             text: root.tr("context.move_to_folder", "Move to Folder...")
+            enabled: !gallery.isDeleting
             onTriggered: {
                 moveFolderDialog.targetFilePath = cardContextMenu.filePath
                 moveFolderDialog.open()
@@ -1463,6 +1464,7 @@ ApplicationWindow {
         }
         Action {
             text: root.tr("context.delete_image", "Delete Image")
+            enabled: !gallery.isDeleting
             onTriggered: root.requestDeletePath(cardContextMenu.filePath)
         }
     }
@@ -1762,17 +1764,7 @@ ApplicationWindow {
         property int targetFilteredIndex: -1
         property string targetFilePath: ""
 
-        background: Rectangle {
-            color: root.isDarkTheme ? "#202027" : "#fafafa"
-            border.color: borderSubtle
-            radius: 8
-            clip: true
-            SurfaceSheen {
-                anchors.fill: parent
-                cornerRadius: parent.radius || 0
-                highlightColor: root.borderSpecular
-            }
-        }
+        background: OverlayGlass { }
 
         contentItem: ColumnLayout {
             spacing: 12
@@ -1797,7 +1789,7 @@ ApplicationWindow {
 
         onAccepted: {
             if (targetFilePath !== "") {
-                gallery.deleteFile(targetFilePath, root.useRecycleBin)
+                gallery.deleteFilesAsync([targetFilePath], root.useRecycleBin)
             }
         }
     }
@@ -1829,17 +1821,7 @@ ApplicationWindow {
             Item { implicitWidth: 20 }
         }
 
-        background: Rectangle {
-            color: root.isDarkTheme ? "#202027" : "#fafafa"
-            border.color: borderSubtle
-            radius: 8
-            clip: true
-            SurfaceSheen {
-                anchors.fill: parent
-                cornerRadius: parent.radius || 0
-                highlightColor: root.borderSpecular
-            }
-        }
+        background: OverlayGlass { }
 
         contentItem: ColumnLayout {
             spacing: 12
@@ -1861,7 +1843,7 @@ ApplicationWindow {
         }
 
         onAccepted: {
-            gallery.deleteFiles(targetFiles.map(function(item) { return item.filePath }), root.useRecycleBin)
+            gallery.deleteFilesAsync(targetFiles.map(function(item) { return item.filePath }), root.useRecycleBin)
         }
     }
 
@@ -1870,19 +1852,21 @@ ApplicationWindow {
     }
 
     function requestDeletePath(path) {
+        if (!path || gallery.isDeleting) return
         if (root.confirmDelete) {
             deleteDialog.targetFilePath = path
             deleteDialog.open()
         } else {
-            gallery.deleteFile(path, root.useRecycleBin)
+            gallery.deleteFilesAsync([path], root.useRecycleBin)
         }
     }
 
     function requestBatchDelete() {
+        if (gallery.isDeleting) return
         if (root.confirmDelete) {
             batchDeleteDialog.open()
         } else {
-            gallery.deleteSelected(root.useRecycleBin)
+            gallery.deleteFilesAsync(gallery.selectedList.map(function(item) { return item.filePath }), root.useRecycleBin)
         }
     }
 
@@ -1899,10 +1883,7 @@ ApplicationWindow {
             text: operationErrorDialog.title; padding: 20; bottomPadding: 0
             font.family: root.fontMain; font.pixelSize: 18; font.weight: Font.DemiBold; color: root.textPrimary
         }
-        background: Rectangle {
-            color: root.isDarkTheme ? "#202027" : "#fafafa"
-            radius: 12; border.color: root.borderSubtle
-        }
+        background: OverlayGlass { radius: 12 }
         footer: LobeButton { text: root.tr("common.ok", "OK"); onClicked: operationErrorDialog.accept() }
         contentItem: TextEdit {
             readOnly: true
@@ -1954,7 +1935,10 @@ ApplicationWindow {
             id: backdropScene
             objectName: "glassBackdropScene"
             anchors.fill: parent
-            Rectangle { anchors.fill: parent; color: root.bgApp }
+            GalBackdrop {
+                anchors.fill: parent
+                canvas: root.bgApp; accent: root.lobeAccent; dark: root.isDarkTheme
+            }
         Item {
             id: auroraContainer
             objectName: "auroraBackground"
@@ -1967,18 +1951,18 @@ ApplicationWindow {
             readonly property real angle: phase * Math.PI * 2
             NumberAnimation on phase {
                 objectName: "auroraAnimation"
-                from: 0; to: 1; duration: 64000; loops: Animation.Infinite
+                from: 0; to: 1; duration: 16000; loops: Animation.Infinite
                 running: true
-                paused: !root.enableAurora || !root.auroraAnimated || !root.visible || !root.active ||
+                paused: !root.enableAurora || !root.auroraAnimated || root.auroraIntensity <= 0 || !root.visible ||
                         root.visibility === Window.Minimized || root.settingsModalOpen || root.activeModalUrl !== ""
             }
 
             Shape {
                 id: auroraCenterGlow
                 width: auroraContainer.width * 1.22; height: auroraContainer.height
-                x: auroraContainer.width * (-0.11 + 0.035 * Math.sin(auroraContainer.angle + 0))
+                x: auroraContainer.width * (-0.11 + 0.08 * Math.sin(auroraContainer.angle))
                 y: auroraContainer.height * -0.22
-                opacity: 0.88 + 0.12 * Math.cos(auroraContainer.angle + 0)
+                opacity: 0.76 + 0.24 * Math.cos(auroraContainer.angle)
                 ShapePath {
                     strokeColor: "transparent"; strokeWidth: 0
                     fillGradient: RadialGradient {
@@ -2001,9 +1985,9 @@ ApplicationWindow {
             Shape {
                 id: auroraWestGlow
                 width: auroraContainer.width * 0.9; height: auroraContainer.height
-                x: auroraContainer.width * (-0.25 + 0.035 * Math.sin(auroraContainer.angle + 2.1))
+                x: auroraContainer.width * (-0.25 + 0.08 * Math.sin(auroraContainer.angle + 2.1))
                 y: auroraContainer.height * -0.16
-                opacity: 0.88 + 0.12 * Math.cos(auroraContainer.angle + 2.1)
+                opacity: 0.76 + 0.24 * Math.cos(auroraContainer.angle + 2.1)
                 ShapePath {
                     strokeColor: "transparent"; strokeWidth: 0
                     fillGradient: RadialGradient {
@@ -2026,9 +2010,9 @@ ApplicationWindow {
             Shape {
                 id: auroraEastGlow
                 width: auroraContainer.width * 0.9; height: auroraContainer.height
-                x: auroraContainer.width * (0.35 + 0.035 * Math.sin(auroraContainer.angle + 4.2))
+                x: auroraContainer.width * (0.35 + 0.08 * Math.sin(auroraContainer.angle + 4.2))
                 y: auroraContainer.height * -0.18
-                opacity: 0.88 + 0.12 * Math.cos(auroraContainer.angle + 4.2)
+                opacity: 0.76 + 0.24 * Math.cos(auroraContainer.angle + 4.2)
                 ShapePath {
                     strokeColor: "transparent"; strokeWidth: 0
                     fillGradient: RadialGradient {
@@ -2049,20 +2033,20 @@ ApplicationWindow {
             }
 
             AuroraRibbon {
-                width: auroraContainer.width * 1.22; height: auroraContainer.height * 0.78
-                x: -auroraContainer.width * 0.11 + Math.sin(auroraContainer.angle + 0.8) * 24
-                y: auroraContainer.height * 0.015 + Math.cos(auroraContainer.angle + 0.8) * 12
-                rotation: 3
-                opacity: 0.80 + 0.20 * Math.sin(auroraContainer.angle + 0.8)
-                startColor: root.auroraColor3; endColor: root.auroraColor1; strength: 0.28
+                width: auroraContainer.width * 1.36; height: auroraContainer.height * 0.78
+                x: auroraContainer.width * (-0.18 + 0.09 * Math.sin(auroraContainer.angle + 0.8))
+                y: auroraContainer.height * (0.015 + 0.055 * Math.cos(auroraContainer.angle + 0.8))
+                rotation: 3 + 3 * Math.sin(auroraContainer.angle + 0.8)
+                opacity: 0.74 + 0.26 * Math.sin(auroraContainer.angle + 0.8)
+                startColor: root.auroraColor3; endColor: root.auroraColor1; strength: 0.36
             }
             AuroraRibbon {
-                width: auroraContainer.width * 1.22; height: auroraContainer.height * 0.78
-                x: -auroraContainer.width * 0.11 + Math.sin(auroraContainer.angle + 3.0) * 24
-                y: auroraContainer.height * 0.075 + Math.cos(auroraContainer.angle + 3.0) * 12
-                rotation: -3
-                opacity: 0.80 + 0.20 * Math.sin(auroraContainer.angle + 3.0)
-                startColor: root.auroraColor2; endColor: root.auroraColor4; strength: 0.20
+                width: auroraContainer.width * 1.36; height: auroraContainer.height * 0.78
+                x: auroraContainer.width * (-0.18 + 0.09 * Math.sin(auroraContainer.angle + 3.0))
+                y: auroraContainer.height * (0.075 + 0.055 * Math.cos(auroraContainer.angle + 3.0))
+                rotation: -3 + 3 * Math.sin(auroraContainer.angle + 3.0)
+                opacity: 0.74 + 0.26 * Math.sin(auroraContainer.angle + 3.0)
+                startColor: root.auroraColor2; endColor: root.auroraColor4; strength: 0.28
             }
         }
         }
@@ -2099,9 +2083,10 @@ ApplicationWindow {
                     spacing: 12
 
                     BrandBadge {
-                        accentColor: root.lobeAccent
+                        accentColor: root.accentInk
                         primaryColor: root.textPrimary
                         backgroundColor: root.bgSurface
+                        markColor: Qt.tint(root.bgCard, Qt.rgba(root.lobeAccent.r, root.lobeAccent.g, root.lobeAccent.b, root.isDarkTheme ? .20 : .24))
                         fontFamily: root.fontMain
                     }
 
@@ -2116,12 +2101,13 @@ ApplicationWindow {
 
                     Rectangle { width: 1; height: 18; color: borderSubtle }
 
-                    // Open Library Button (Lobe UI Primary Pill)
+                    // The empty gallery carries the primary open action.
                     LobeButton {
                         text: root.tr("toolbar.open", "Open")
                         iconName: "folder-open"
-                        type: "primary"
+                        type: gallery.currentFolder ? "primary" : "default"
                         size: "middle"
+                        enabled: !gallery.isDeleting
                         onClicked: folderDialog.open()
                     }
 
@@ -2278,18 +2264,8 @@ ApplicationWindow {
                             width: parent.width
                             padding: 6
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                            background: Rectangle {
-                                color: root.bgGlassPanel
-                                border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.14) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : root.borderSubtle
-                                border.width: 1
-                                radius: 8
-                                clip: true
-                                SurfaceSheen {
-                                    anchors.fill: parent
-                                    cornerRadius: parent.radius || 0
-                                    highlightColor: root.borderSpecular
-                                }
-                            }
+                            popupType: Popup.Item
+                            background: OverlayGlass { }
 
                             ListView {
                                 id: tagPopupList
@@ -2369,7 +2345,7 @@ ApplicationWindow {
 
                     // Theme Toggle (Lobe Action Icon)
                     LobeActionIcon {
-                        icon: root.isDarkTheme ? "moon" : "sun"
+                        icon: root.isDarkTheme ? "sun" : "moon"
                         title: root.isDarkTheme ? root.tr("toolbar.switch_light", "Switch to Light mode") : root.tr("toolbar.switch_dark", "Switch to Dark mode")
                         onClicked: root.isDarkTheme = !root.isDarkTheme
                     }
@@ -2423,7 +2399,7 @@ ApplicationWindow {
                         size: "small"; type: root.libraryBusy ? "default" : "ghost"
                         iconName: root.libraryBusy ? "clock" : "image"
                         text: root.libraryBusy ?
-                            (gallery.isLoading ? Math.round(gallery.scanProgress * 100) + "%" : root.tr("ux.updating_short", "Updating…")) :
+                            (gallery.isDeleting ? root.libraryStatusText : root.tr("ux.updating_short", "Updating…")) :
                             gallery.filteredCount + " / " + gallery.totalCount
                         Accessible.name: root.tr("ux.library_status", "Library status") + ": " + root.libraryStatusText
                         ToolTip.visible: hovered
@@ -2442,6 +2418,7 @@ ApplicationWindow {
 
                         ComboBox {
                             id: modelCombo
+                            objectName: "modelCombo"
                             Accessible.name: root.tr("toolbar.model", "Model")
                             model: gallery.availableModelDetails
                             textRole: "displayName"
@@ -2525,18 +2502,8 @@ ApplicationWindow {
                                 y: modelCombo.height + 4
                                 width: Math.max(modelCombo.width, 280)
                                 padding: 4
-                                background: Rectangle {
-                                    color: root.bgGlassPanel
-                                    border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.14) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : root.borderSubtle
-                                    border.width: 1
-                                    radius: 8
-                                    clip: true
-                                    SurfaceSheen {
-                                        anchors.fill: parent
-                                        cornerRadius: parent.radius || 0
-                                        highlightColor: root.borderSpecular
-                                    }
-                                }
+                                popupType: Popup.Item
+                                background: OverlayGlass { }
                                 contentItem: ListView {
                                     clip: true
                                     implicitHeight: Math.min(contentHeight, 260)
@@ -2571,7 +2538,7 @@ ApplicationWindow {
                                             if (rawName === "All") return root.tr("common.all", "All")
                                             return rawName
                                         }
-                                        color: highlighted ? root.lobeAccent : root.textPrimary
+                                        color: highlighted ? root.accentInk : root.textPrimary
                                         font.family: root.fontMain
                                         font.pixelSize: 13
                                         elide: Text.ElideRight
@@ -2601,6 +2568,7 @@ ApplicationWindow {
 
                         ComboBox {
                             id: sortCombo
+                            objectName: "sortCombo"
                             Accessible.name: root.tr("toolbar.sort", "Sort")
                             model: [
                                 root.tr("sort.newest", "Newest First"),
@@ -2666,18 +2634,8 @@ ApplicationWindow {
                                 y: sortCombo.height + 4
                                 width: Math.max(sortCombo.width, 175)
                                 padding: 4
-                                background: Rectangle {
-                                    color: root.bgGlassPanel
-                                    border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.14) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : root.borderSubtle
-                                    border.width: 1
-                                    radius: 8
-                                    clip: true
-                                    SurfaceSheen {
-                                        anchors.fill: parent
-                                        cornerRadius: parent.radius || 0
-                                        highlightColor: root.borderSpecular
-                                    }
-                                }
+                                popupType: Popup.Item
+                                background: OverlayGlass { }
                                 contentItem: ListView {
                                     clip: true
                                     implicitHeight: Math.min(contentHeight, 220)
@@ -2695,7 +2653,7 @@ ApplicationWindow {
                                 }
                                 contentItem: Text {
                                     text: modelData
-                                    color: highlighted ? root.lobeAccent : root.textPrimary
+                                    color: highlighted ? root.accentInk : root.textPrimary
                                     font.family: root.fontMain
                                     font.pixelSize: 13
                                     verticalAlignment: Text.AlignVCenter
@@ -2717,6 +2675,7 @@ ApplicationWindow {
 
                         ComboBox {
                             id: groupCombo
+                            objectName: "groupCombo"
                             Accessible.name: root.tr("toolbar.group", "Group")
                             model: [
                                 root.tr("group.none", "None"),
@@ -2779,18 +2738,8 @@ ApplicationWindow {
                                 y: groupCombo.height + 4
                                 width: Math.max(groupCombo.width, 140)
                                 padding: 4
-                                background: Rectangle {
-                                    color: root.bgGlassPanel
-                                    border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.14) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : root.borderSubtle
-                                    border.width: 1
-                                    radius: 8
-                                    clip: true
-                                    SurfaceSheen {
-                                        anchors.fill: parent
-                                        cornerRadius: parent.radius || 0
-                                        highlightColor: root.borderSpecular
-                                    }
-                                }
+                                popupType: Popup.Item
+                                background: OverlayGlass { }
                                 contentItem: ListView {
                                     clip: true
                                     implicitHeight: Math.min(contentHeight, 200)
@@ -2808,7 +2757,7 @@ ApplicationWindow {
                                 }
                                 contentItem: Text {
                                     text: modelData
-                                    color: highlighted ? root.lobeAccent : root.textPrimary
+                                    color: highlighted ? root.accentInk : root.textPrimary
                                     font.family: root.fontMain
                                     font.pixelSize: 13
                                     verticalAlignment: Text.AlignVCenter
@@ -2832,22 +2781,21 @@ ApplicationWindow {
                     anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                     height: 2
                     visible: root.libraryBusy
-                    value: gallery.scanProgress
-                    indeterminate: gallery.isFiltering && !gallery.isLoading
+                    indeterminate: root.libraryBusy
                     background: Rectangle { color: root.borderSubtle }
                     contentItem: Item {
                         clip: true
                         Rectangle {
                             id: libraryProgressFill
                             height: parent.height
-                            width: gallery.isLoading ? parent.width * Math.max(0, Math.min(1, gallery.scanProgress)) : parent.width * 0.28
+                            width: parent.width * 0.28
                             color: root.lobeAccent
-                            x: gallery.isLoading ? 0 : (parent.width + width) * filterProgressAnimation.progress - width
+                            x: (parent.width + width) * filterProgressAnimation.progress - width
                             QtObject { id: filterProgressAnimation; property real progress: 0 }
                             NumberAnimation {
                                 target: filterProgressAnimation; property: "progress"; from: 0; to: 1
                                 duration: 1100; loops: Animation.Infinite
-                                running: gallery.isFiltering && !gallery.isLoading && root.visible
+                                running: root.libraryBusy && root.visible
                             }
                         }
                     }
@@ -2933,7 +2881,7 @@ ApplicationWindow {
                                         LobeIcon {
                                             name: "tag"
                                             size: 13
-                                            color: root.leftSidebarMode === 0 ? root.lobeAccent : root.textSecondary
+                                            color: root.leftSidebarMode === 0 ? root.accentInk : root.textSecondary
                                         }
                                         Text {
                                             text: root.tr("sidebar.tags", "Tags")
@@ -2968,13 +2916,13 @@ ApplicationWindow {
                                         LobeIcon {
                                             name: "folder"
                                             size: 13
-                                            color: root.leftSidebarMode === 1 ? root.lobeAccent : root.textSecondary
+                                            color: root.leftSidebarMode === 1 ? root.accentInk : root.textSecondary
                                         }
                                         Text {
                                             text: root.tr("sidebar.folders", "Folders")
                                             color: root.leftSidebarMode === 1 ? root.textPrimary : root.textSecondary
                                             font.family: root.fontMain
-                                            font.pixelSize: 12
+                                            font.pixelSize: root.typography.secondary
                                             font.weight: root.leftSidebarMode === 1 ? Font.DemiBold : Font.Normal
                                         }
                                     }
@@ -3043,7 +2991,7 @@ ApplicationWindow {
                                                 text: modelData.name
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
-                                                color: root.activeTagCategory === modelData.id ? (root.isDarkTheme ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary) : textSecondary
+                                                color: root.activeTagCategory === modelData.id ? root.textPrimary : root.textSecondary
                                                 font.family: fontMain
                                                 font.pixelSize: 12
                                                 font.weight: root.activeTagCategory === modelData.id ? Font.DemiBold : Font.Normal
@@ -3308,12 +3256,11 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text {
-                                    text: (root.tr("sidebar.folders", "Folders")).toUpperCase()
+                                    text: root.tr("sidebar.folders", "Folders")
                                     color: textSecondary
                                     font.family: fontMain
-                                    font.pixelSize: 10
+                                    font.pixelSize: root.typography.caption
                                     font.weight: Font.DemiBold
-                                    font.letterSpacing: 1.0
                                 }
                                 Item { Layout.fillWidth: true }
                                 Text {
@@ -3434,6 +3381,11 @@ ApplicationWindow {
                         Accessible.role: Accessible.List
                         Accessible.name: root.tr("ux.library", "Library")
                         anchors.fill: parent
+                        anchors.topMargin: 8
+                        anchors.bottomMargin: 8
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 20
+                        clip: true
                         contentWidth: width
                         contentHeight: gallery.layoutHeight
                         boundsBehavior: Flickable.StopAtBounds
@@ -3441,15 +3393,7 @@ ApplicationWindow {
                         maximumFlickVelocity: 4500
                         flickDeceleration: 3000
 
-                        ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
-                            width: 6
-                            background: Rectangle { color: "transparent" }
-                            contentItem: Rectangle {
-                                radius: 3
-                                color: root.isDarkTheme ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(0, 0, 0, 0.2)
-                            }
-                        }
+                        ScrollBar.vertical: galleryScrollBar
 
                         onContentYChanged: {
                             if (root.activeHoverData !== null) {
@@ -3535,109 +3479,136 @@ ApplicationWindow {
                                 id: groupSection
                                 objectName: "galleryGroupHeader"
                                 property var groupInfo: model
-                                property bool isCollapsed: root.isGroupCollapsed(groupInfo.id)
+                                readonly property bool isCollapsed: root.isGroupCollapsed(groupInfo.id)
+                                readonly property string groupTitle: gallery.groupMode === 1 && groupInfo.title === "Root"
+                                    ? root.tr("backend.message_22", "Root folder")
+                                    : (groupInfo.title || root.tr("toolbar.group", "Group"))
                                 z: 20
                                 width: masonryFlickable.width
-                                height: 38
+                                height: groupInfo.headerHeight
                                 y: groupInfo.headerY
                                 enabled: !gallery.isFiltering
-                                    // Group Frosted Glass Header Capsule
-                                    Rectangle {
-                                        width: Math.max(220, groupSection.width - 24)
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        height: 38
-                                        radius: 8
-                                        clip: true
-                                        color: root.isDarkTheme ? 
-                                            (root.enableGlass ? Qt.rgba(root.darkToneR + 0.05, root.darkToneG + 0.05, root.darkToneB + 0.07, groupSection.isCollapsed ? 0.65 : 0.50) : "#1c1c24") : 
-                                            (root.enableGlass ? Qt.rgba(1.0, 1.0, 1.0, groupSection.isCollapsed ? 0.72 : 0.58) : "#f0f0f5")
-                                        border.color: root.enableGlass ? (root.isDarkTheme ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08)) : root.borderSubtle
-                                        border.width: 1
+                                OverlayGlass {
+                                    objectName: "groupGlass"
+                                    anchors.fill: parent
+                                    sourceScene: backdropScene
+                                    glassEnabled: root.enableGlass
+                                        && groupSection.y + groupSection.height >= masonryFlickable.contentY
+                                        && groupSection.y <= masonryFlickable.contentY + masonryFlickable.height
+                                }
 
-                                        // Specular highlight line
-                                        SurfaceSheen {
-                                            anchors.fill: parent
-                                            cornerRadius: parent.radius || 0
-                                            highlightColor: root.borderSpecular
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    AbstractButton {
+                                        id: groupToggle
+                                        objectName: "groupCollapseButton"
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredHeight: 32
+                                        leftPadding: 4
+                                        rightPadding: 4
+                                        hoverEnabled: true
+                                        focusPolicy: Qt.StrongFocus
+                                        Accessible.name: groupSection.groupTitle
+                                        ToolTip.visible: hovered && groupTitleText.truncated
+                                        ToolTip.delay: 500
+                                        ToolTip.text: groupSection.groupTitle
+                                        onClicked: {
+                                            root.focusMain()
+                                            root.toggleGroupCollapsed(groupInfo.id)
                                         }
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 10
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        background: Rectangle {
+                                            radius: 4
+                                            color: groupToggle.hovered ? root.borderSubtle : "transparent"
+                                            border.color: groupToggle.visualFocus ? root.borderFocus : "transparent"
+                                        }
+                                        contentItem: RowLayout {
                                             spacing: 8
-
-                                            // Vector Chevron
                                             LobeIcon {
                                                 name: "chevron-down"
-                                                size: 13
-                                                color: root.lobeAccent
+                                                size: 12
+                                                color: root.textSecondary
                                                 rotation: groupSection.isCollapsed ? -90 : 0
                                                 Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                             }
-
-                                            // Vector Group Mode Icon (Box / Folder / Clock)
                                             LobeIcon {
                                                 name: gallery.groupMode === 1 ? "folder" : (gallery.groupMode === 2 ? "box" : "clock")
-                                                size: 14
+                                                size: 16
                                                 color: root.textSecondary
                                             }
-
-                                            // Group Title
                                             Text {
-                                                text: gallery.groupMode === 1 && groupInfo.title === "Root" ? root.tr("backend.message_22", "Root folder") : (groupInfo.title || root.tr("toolbar.group", "Group"))
-                                                color: root.textPrimary
-                                                font.family: root.fontMain
-                                                font.pixelSize: 12
-                                                font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
+                                                id: groupTitleText
                                                 Layout.fillWidth: true
                                                 Layout.minimumWidth: 0
-                                            }
-
-                                            // Count badge
-                                            Rectangle {
-                                                height: 18
-                                                width: grpCountTxt.width + 12
-                                                radius: 9
-                                                color: root.isDarkTheme ? "#282834" : "#dedee6"
-                                                Text {
-                                                    id: grpCountTxt
-                                                    anchors.centerIn: parent
-                                                    text: groupInfo.count
-                                                    color: root.textMuted
-                                                    font.family: root.fontMono
-                                                    font.pixelSize: 10
-                                                }
-                                            }
-
-                                            LobeButton {
-                                                objectName: "groupSelectionButton"
-                                                size: "small"
-                                                readonly property bool isSelected: gallery.selectionEpoch >= 0 && gallery.isGroupSelected(groupInfo.groupIndex)
-                                                property string actionTitle: isSelected ? root.tr("ux.deselect_group", "Clear group selection") : root.tr("ux.select_group", "Select group")
-                                                text: groupSection.width < 540 ? "" : actionTitle
-                                                iconName: isSelected ? "minus" : "check"
-                                                type: isSelected ? "primary" : "default"
-                                                Accessible.name: actionTitle
-                                                ToolTip.visible: hovered
-                                                ToolTip.text: actionTitle
-                                                onClicked: { root.focusMain(); gallery.toggleGroupSelect(groupInfo.groupIndex) }
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            z: -1
-                                            onClicked: {
-                                                root.focusMain()
-                                                root.toggleGroupCollapsed(groupInfo.id || groupInfo.key)
+                                                text: groupSection.groupTitle
+                                                color: root.textPrimary
+                                                font.family: root.fontMain
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideMiddle
                                             }
                                         }
                                     }
-
+                                    Rectangle {
+                                        implicitHeight: 24
+                                        implicitWidth: groupCountText.implicitWidth + 16
+                                        radius: 4
+                                        color: root.borderSubtle
+                                        Text {
+                                            id: groupCountText
+                                            anchors.centerIn: parent
+                                            text: Number(groupInfo.count).toLocaleString(Qt.locale(), "f", 0)
+                                            color: root.textSecondary
+                                            font.family: root.fontMono
+                                            font.pixelSize: 11
+                                        }
+                                    }
+                                    LobeButton {
+                                        objectName: "groupSelectionButton"
+                                        size: "small"
+                                        readonly property bool isSelected: gallery.selectionEpoch >= 0 && gallery.isGroupSelected(groupInfo.groupIndex)
+                                        readonly property string actionTitle: isSelected ? root.tr("ux.deselect_group", "Clear group selection") : root.tr("ux.select_group", "Select group")
+                                        iconName: isSelected ? "minus" : "check"
+                                        type: isSelected ? "primary" : "ghost"
+                                        Accessible.name: actionTitle
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: actionTitle
+                                        onClicked: { root.focusMain(); gallery.toggleGroupSelect(groupInfo.groupIndex) }
+                                    }
+                                }
                             }
+                        }
+                    }
+
+                    ScrollBar {
+                        id: galleryScrollBar
+                        objectName: "galleryScrollBar"
+                        anchors.top: masonryFlickable.top
+                        anchors.bottom: masonryFlickable.bottom
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        policy: ScrollBar.AsNeeded
+                        width: 14
+                        leftPadding: 3
+                        rightPadding: 3
+                        minimumSize: Math.min(1, 44 / Math.max(1, availableHeight))
+                        hoverEnabled: true
+                        background: Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 4
+                            radius: width / 2
+                            color: root.borderSubtle
+                        }
+                        contentItem: Rectangle {
+                            radius: width / 2
+                            color: galleryScrollBar.pressed || galleryScrollBar.hovered || masonryFlickable.moving
+                                ? (root.isDarkTheme ? root.lobeAccent : Qt.darker(root.lobeAccent, 1.65))
+                                : (root.isDarkTheme ? "#8b8b9a" : "#696977")
                         }
                     }
 
@@ -3698,13 +3669,12 @@ ApplicationWindow {
                     }
 
                     // Floating Hold-to-Preview Popup (Over / Above the hovered image)
-                    Rectangle {
+                    Item {
                         id: hoverPreviewPopup
                         x: root.hoverPopupX
                         y: root.hoverPopupY
                         width: root.hoverPopupW
                         height: root.hoverPopupH
-                        radius: 8
                         clip: true
                         z: 280
                         visible: opacity > 0.001
@@ -3720,20 +3690,9 @@ ApplicationWindow {
                             z: -1
                         }
 
-                        color: root.enableGlass ? 
-                            (root.isDarkTheme ? Qt.rgba(0.08, 0.08, 0.12, 0.95) : Qt.rgba(0.98, 0.98, 1.0, 0.96)) : 
-                            root.bgCard
-                        border.color: root.enableGlass ? 
-                            (root.isDarkTheme ? Qt.rgba(1.0, 1.0, 1.0, 0.15) : Qt.rgba(0.0, 0.0, 0.0, 0.10)) : 
-                            root.borderSubtle
-                        border.width: 1
-
-                        // Specular Highlight Rim
-                        SurfaceSheen {
+                        OverlayGlass {
                             anchors.fill: parent
-                            cornerRadius: parent.radius || 0
-                            highlightColor: root.borderSpecular
-                            z: 5
+                            sourceScene: masonryFlickable
                         }
 
                         // Checkerboard pattern behind transparent images
@@ -3829,11 +3788,12 @@ ApplicationWindow {
                     // Floating Multi-Selection Action Bar (Frosted Glass Pill with Elevation)
                     Item {
                         id: floatingBatchBarContainer
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        readonly property bool compact: masonryFlickable.width < 480
+                        anchors.horizontalCenter: masonryFlickable.horizontalCenter
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 24
                         height: 44
-                        width: Math.min(parent.width - 24, batchBarRow.implicitWidth + 24)
+                        width: Math.min(masonryFlickable.width - 16, batchBarRow.implicitWidth + 16)
                         z: 300
                         visible: gallery.selectedCount > 1 && !root.settingsModalOpen
 
@@ -3846,28 +3806,14 @@ ApplicationWindow {
                             color: root.isDarkTheme ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.14)
                         }
 
-                        Rectangle {
-                            id: floatingBatchBar
+                        Item {
                             anchors.fill: parent
-                            radius: 22
-                            clip: true
 
-                            color: root.enableGlass ? 
-                                (root.isDarkTheme ? Qt.rgba(Math.min(1.0, root.darkToneR + 0.05), Math.min(1.0, root.darkToneG + 0.05), Math.min(1.0, root.darkToneB + 0.06), 0.90) : Qt.rgba(1.0, 1.0, 1.0, 0.92)) : 
-                                root.bgSurface
-                            border.color: root.borderSubtle
-                            border.width: 1
-
-                            // Glass Sheen Gradient upper half
-                            Rectangle {
-                                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-                                height: parent.height * 0.5
+                            OverlayGlass {
+                                objectName: "batchGlass"
+                                anchors.fill: parent
                                 radius: 22
-                                clip: true
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: root.isDarkTheme ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.45) }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
+                                sourceScene: masonryFlickable
                             }
 
                             RowLayout {
@@ -3882,17 +3828,17 @@ ApplicationWindow {
 
                                 Text {
                                     text: root.tr("status.selected", "selected")
-                                    visible: viewportArea.width >= 560
+                                    visible: masonryFlickable.width >= 560
                                     color: root.textPrimary
                                     font.family: root.fontMain
-                                    font.pixelSize: 12
+                                    font.pixelSize: root.typography.secondary
                                     font.weight: Font.Medium
                                 }
 
                                 Rectangle { width: 1; height: 16; color: root.borderSubtle }
 
                                 LobeButton {
-                                    visible: viewportArea.width >= 660
+                                    visible: masonryFlickable.width >= 660
                                     text: root.tr("common.select_all", "Select All")
                                     type: "ghost"
                                     size: "small"
@@ -3900,16 +3846,21 @@ ApplicationWindow {
                                 }
 
                                 LobeButton {
-                                    text: root.tr("common.clear", "Clear")
+                                    readonly property string actionTitle: root.tr("common.clear", "Clear")
+                                    text: floatingBatchBarContainer.compact ? "" : actionTitle
+                                    iconName: floatingBatchBarContainer.compact ? "x" : ""
                                     type: "ghost"
                                     size: "small"
+                                    Accessible.name: actionTitle
+                                    ToolTip.visible: floatingBatchBarContainer.compact && hovered
+                                    ToolTip.text: actionTitle
                                     onClicked: gallery.clearMultiSelection()
                                 }
 
                                 Rectangle { width: 1; height: 16; color: root.borderSubtle }
 
                                 LobeButton {
-                                    visible: viewportArea.width >= 660
+                                    visible: masonryFlickable.width >= 660
                                     text: root.tr("common.reveal", "Reveal")
                                     iconName: "folder-open"
                                     type: "ghost"
@@ -3918,18 +3869,29 @@ ApplicationWindow {
                                 }
 
                                 LobeButton {
-                                    text: root.tr("ux.move_short", "Move")
+                                    readonly property string actionTitle: root.tr("ux.move_short", "Move")
+                                    text: floatingBatchBarContainer.compact ? "" : actionTitle
                                     iconName: "folder"
                                     type: "default"
                                     size: "small"
+                                    enabled: !gallery.isDeleting
+                                    Accessible.name: actionTitle
+                                    ToolTip.visible: floatingBatchBarContainer.compact && hovered
+                                    ToolTip.text: actionTitle
                                     onClicked: batchMoveFolderDialog.open()
                                 }
 
                                 LobeButton {
-                                    text: root.useRecycleBin ? root.tr("ux.recycle_short", "Recycle") : root.tr("common.delete", "Delete")
+                                    readonly property string actionTitle: root.useRecycleBin
+                                        ? root.tr("ux.recycle_short", "Recycle") : root.tr("common.delete", "Delete")
+                                    text: floatingBatchBarContainer.compact ? "" : actionTitle
                                     iconName: "trash"
                                     type: "danger"
                                     size: "small"
+                                    enabled: !gallery.isDeleting
+                                    Accessible.name: actionTitle
+                                    ToolTip.visible: floatingBatchBarContainer.compact && hovered
+                                    ToolTip.text: actionTitle
                                     onClicked: root.requestBatchDelete()
                                 }
                             }
@@ -3937,7 +3899,7 @@ ApplicationWindow {
                     }
 
                     // Floating "Scroll to Top" Glass Button
-                    Rectangle {
+                    Item {
                         id: scrollToTopBtn
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
@@ -3945,7 +3907,6 @@ ApplicationWindow {
                         anchors.bottomMargin: (gallery.selectedCount > 0 && !root.settingsModalOpen) ? 80 : 24
                         width: 40
                         height: 40
-                        radius: 20
                         z: 290
                         visible: opacity > 0.01
                         opacity: masonryFlickable.contentY > 1000 ? 1.0 : 0.0
@@ -3956,11 +3917,11 @@ ApplicationWindow {
                             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
                         }
 
-                        color: root.enableGlass ? 
-                            (root.isDarkTheme ? Qt.rgba(0.12, 0.12, 0.17, scrollMouse.containsMouse ? 0.95 : 0.84) : Qt.rgba(1.0, 1.0, 1.0, scrollMouse.containsMouse ? 0.98 : 0.90)) : 
-                            (root.isDarkTheme ? (scrollMouse.containsMouse ? "#2a2a35" : "#1c1c22") : (scrollMouse.containsMouse ? "#f4f4f6" : "#ffffff"))
-                        border.color: scrollMouse.containsMouse ? root.lobeAccent : (root.isDarkTheme ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.12))
-                        border.width: 1
+                        OverlayGlass {
+                            anchors.fill: parent
+                            radius: 20
+                            sourceScene: masonryFlickable
+                        }
 
                         Text {
                             anchors.centerIn: parent
@@ -4053,12 +4014,11 @@ ApplicationWindow {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text {
-                                        text: (root.tr("status.selected", "Selected")).toUpperCase()
+                                        text: root.tr("status.selected", "Selected")
                                         color: textSecondary
                                         font.family: fontMain
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.typography.secondary
                                         font.weight: Font.DemiBold
-                                        font.letterSpacing: 1.2
                                     }
                                     Item { Layout.fillWidth: true }
                                     LobeButton {
@@ -4605,18 +4565,7 @@ ApplicationWindow {
             y = anchor.y + 8
         }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: Rectangle {
-            radius: 12
-            color: root.isDarkTheme ?
-                Qt.rgba(root.darkToneR + 0.04, root.darkToneG + 0.04, root.darkToneB + 0.06, 0.97) :
-                Qt.rgba(root.lightToneR, root.lightToneG, root.lightToneB, 0.97)
-            border.color: root.borderSubtle
-            SurfaceSheen {
-                anchors.fill: parent
-                cornerRadius: parent.radius || 0
-                highlightColor: root.borderSpecular
-            }
-        }
+        background: OverlayGlass { radius: 12 }
         contentItem: ColumnLayout {
             spacing: 12
             Text {
@@ -4658,7 +4607,18 @@ ApplicationWindow {
         }
     }
 
-    // ================= 3. CENTERED LOBE-STYLE SETTINGS MODAL =================
+    component AppearanceSwitch: GalSwitchRow {
+        Layout.fillWidth: true
+        ink: root.textPrimary
+        muted: root.textSecondary
+        rim: root.borderSubtle
+        track: root.bgRaised
+        accent: root.lobeAccent
+        onAccent: root.getAccentContrastColor(root.lobeAccent)
+        focusInk: root.borderFocus
+    }
+
+    // ================= 3. SETTINGS MODAL =================
     Popup {
         id: modalBackdrop
         objectName: "settingsPopup"
@@ -4670,6 +4630,7 @@ ApplicationWindow {
         closePolicy: Popup.CloseOnEscape
         background: Item {}
         visible: root.settingsModalOpen
+        onOpened: settingsTabs.focusTab(root.activeSettingsTab)
         onClosed: root.settingsModalOpen = false
         z: 900
 
@@ -4735,26 +4696,15 @@ ApplicationWindow {
                         anchors.leftMargin: 20
                         anchors.rightMargin: 16
 
-                        ColumnLayout {
-                            spacing: 2
-                            Text {
-                                text: root.tr("settings.title", "Settings")
-                                color: root.textPrimary
-                                font.family: root.fontMain
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: root.tr("settings.header_desc", "Configure galIMV appearance, colors, glassmorphism, and layout")
-                                color: root.textMuted
-                                font.family: root.fontMain
-                                font.pixelSize: 11
-                            }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.tr("settings.title", "Settings")
+                            color: root.textPrimary
+                            font.family: root.fontMain
+                            font.pixelSize: root.typography.page
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
                         }
-
-                        Item { Layout.fillWidth: true }
 
                         // Close button (X)
                         LobeActionIcon {
@@ -4781,7 +4731,7 @@ ApplicationWindow {
 
                     // Left Tab Sidebar
                     Rectangle {
-                        Layout.preferredWidth: 170
+                        Layout.preferredWidth: 172
                         Layout.fillHeight: true
                         color: root.isDarkTheme ? (root.enableGlass ? Qt.rgba(0.07, 0.07, 0.10, 0.65) : "#131316") : "#f7f7fa"
 
@@ -4789,8 +4739,21 @@ ApplicationWindow {
                             anchors.fill: parent
                             anchors.margins: 12
                             spacing: 4
+                            Accessible.role: Accessible.PageTabList
+                            Accessible.name: root.tr("settings.title", "Settings")
 
                             Repeater {
+                                id: settingsTabs
+                                function focusTab(index) {
+                                    const tab = itemAt(Math.max(0, Math.min(count - 1, index)));
+                                    if (tab)
+                                        tab.forceActiveFocus(Qt.OtherFocusReason);
+                                }
+                                function moveTo(index) {
+                                    const next = Math.max(0, Math.min(count - 1, index));
+                                    itemAt(next).forceActiveFocus(Qt.TabFocusReason);
+                                    root.activeSettingsTab = next;
+                                }
                                 model: [
                                     root.tr("settings.tab_appearance", "Appearance"),
                                     root.tr("settings.tab_grid", "Grid & Layout"),
@@ -4798,38 +4761,44 @@ ApplicationWindow {
                                     root.tr("settings.tab_language", "Language"),
                                     root.tr("settings.tab_about", "About")
                                 ]
-                                delegate: Rectangle {
+                                delegate: AbstractButton {
+                                    id: settingsTab
+                                    required property int index
+                                    required property string modelData
+                                    readonly property bool current: root.activeSettingsTab === index
+                                    objectName: "settingsTab-" + index
                                     Layout.fillWidth: true
-                                    height: 34
-                                    radius: 6
-                                    clip: true
-                                    color: root.activeSettingsTab === index ? root.lobeAccent : (tabMouse.containsMouse ? (root.isDarkTheme ? "#24242e" : "#ebebef") : "transparent")
+                                    implicitHeight: 34
+                                    leftPadding: 12
+                                    rightPadding: 10
+                                    hoverEnabled: true
+                                    focusPolicy: current ? Qt.StrongFocus : Qt.ClickFocus
+                                    text: modelData
+                                    Accessible.role: Accessible.PageTab
+                                    Accessible.name: text
+                                    Accessible.checkable: true
+                                    Accessible.checked: current
+                                    onClicked: root.activeSettingsTab = index
+                                    Keys.onUpPressed: settingsTabs.moveTo(index - 1)
+                                    Keys.onDownPressed: settingsTabs.moveTo(index + 1)
 
-                                    SurfaceSheen {
-                                        anchors.fill: parent
-                                        cornerRadius: parent.radius || 0
-                                        highlightColor: root.borderSpecular
-                                        visible: root.activeSettingsTab === index
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: settingsTab.current ? root.lobeAccent
+                                               : settingsTab.hovered ? root.bgRaised : "transparent"
+                                        border.width: settingsTab.visualFocus ? 2 : 0
+                                        border.color: settingsTab.current ? root.getAccentContrastColor(root.lobeAccent) : root.borderFocus
                                     }
 
-                                    Text {
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 12
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData
-                                        objectName: root.activeSettingsTab === index ? "activeSettingsNavigationLabel" : ""
-                                        color: root.activeSettingsTab === index ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
+                                    contentItem: Text {
+                                        elide: Text.ElideRight
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: settingsTab.text
+                                        objectName: settingsTab.current ? "activeSettingsNavigationLabel" : ""
+                                        color: settingsTab.current ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
                                         font.family: root.fontMain
-                                        font.pixelSize: 12
-                                        font.weight: root.activeSettingsTab === index ? Font.DemiBold : Font.Normal
-                                    }
-
-                                    MouseArea {
-                                        id: tabMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.activeSettingsTab = index
+                                        font.pixelSize: root.typography.secondary
+                                        font.weight: settingsTab.current ? Font.DemiBold : Font.Normal
                                     }
                                 }
                             }
@@ -4879,131 +4848,38 @@ ApplicationWindow {
                                     spacing: 16
                                     visible: root.activeSettingsTab === 0
 
-                                    // Theme Mode
-                                    ColumnLayout {
-                                        spacing: 8
-                                        Text {
-                                            text: root.tr("settings.theme_mode", "Theme Mode")
-                                            color: root.textPrimary
-                                            font.family: root.fontMain
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                        }
-
-                                        RowLayout {
-                                            spacing: 8
-
-                                            Rectangle {
-                                                width: 110; height: 34; radius: 6
-                                                clip: true
-                                                color: root.isDarkTheme ? root.lobeAccent : root.bgCard
-                                                border.color: root.isDarkTheme ? root.lobeAccent : root.borderSubtle
-                                                SurfaceSheen {
-                                                    anchors.fill: parent
-                                                    cornerRadius: parent.radius || 0
-                                                    highlightColor: root.borderSpecular
-                                                }
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: root.tr("settings.dark", "Dark Theme")
-                                                    color: root.isDarkTheme ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
-                                                    font.family: fontMain
-                                                    font.pixelSize: 12
-                                                    font.weight: root.isDarkTheme ? Font.DemiBold : Font.Normal
-                                                }
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.isDarkTheme = true
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                width: 110; height: 34; radius: 6
-                                                clip: true
-                                                color: !root.isDarkTheme ? root.lobeAccent : root.bgCard
-                                                border.color: !root.isDarkTheme ? root.lobeAccent : root.borderSubtle
-                                                SurfaceSheen {
-                                                    anchors.fill: parent
-                                                    cornerRadius: parent.radius || 0
-                                                    highlightColor: root.borderSpecular
-                                                }
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: root.tr("settings.light", "Light Theme")
-                                                    color: !root.isDarkTheme ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
-                                                    font.family: fontMain
-                                                    font.pixelSize: 12
-                                                    font.weight: !root.isDarkTheme ? Font.DemiBold : Font.Normal
-                                                }
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.isDarkTheme = false
-                                                }
-                                            }
-                                        }
+                                    GalThemeSwitch {
+                                        Layout.fillWidth: true
+                                        title: root.tr("settings.theme_mode", "Color theme")
+                                        lightLabel: root.tr("settings.light", "Light")
+                                        darkLabel: root.tr("settings.dark", "Dark")
+                                        dark: root.isDarkTheme
+                                        ink: root.textPrimary
+                                        track: root.toneSurface("card", 1)
+                                        activeSurface: dark ? root.bgRaised : root.toneSurface("surface", 1)
+                                        rim: root.borderSubtle
+                                        hoverSurface: root.bgRaised
+                                        focusInk: root.borderFocus
+                                        iconSource: (name, ink) => root.sharedIconSource(name, ink)
+                                        onSelected: dark => root.isDarkTheme = dark
                                     }
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: root.borderSubtle }
 
-                                    // ALL LOBE THEME NEO ACCENT COLORS (19 hues)
-                                    ColumnLayout {
-                                        spacing: 8
-                                        Text {
-                                            text: root.tr("settings.accent_color_title", "Accent Color (Lobe Theme Neo)")
-                                            color: root.textPrimary
-                                            font.family: root.fontMain
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                        }
-
-                                        Repeater {
-                                            model: [
-                                                { title: "Lobe — 12", colors: root.lobeColors }
-                                            ]
-                                            delegate: ColumnLayout {
-                                                id: accentGroup
-                                                required property var modelData
-                                                Layout.fillWidth: true; spacing: 8
-                                                Text { text: accentGroup.modelData.title; color: root.textSecondary; font.pixelSize: 12 }
-                                                Flow {
-                                                    Layout.fillWidth: true; spacing: 8
-                                                    Repeater {
-                                                        model: accentGroup.modelData.colors
-                                                        delegate: Rectangle {
-                                                            id: swatch
-                                                            required property var modelData
-                                                            width: 36; height: 36; radius: 10
-                                                            color: root.accentColorFor(modelData)
-                                                            border.width: activeFocus || root.lobeAccentName===modelData.name ? 2 : 1
-                                                            border.color: activeFocus || root.lobeAccentName===modelData.name ? root.textPrimary : root.borderSubtle
-                                                            activeFocusOnTab: true
-                                                            Accessible.role: Accessible.Button
-                                                            Accessible.name: modelData.name
-                                                            Accessible.onPressAction: root.chooseAccent(modelData.name)
-                                                            Keys.onSpacePressed: root.chooseAccent(modelData.name)
-                                                            Keys.onReturnPressed: root.chooseAccent(modelData.name)
-                                                            Rectangle {
-                                                                anchors.centerIn: parent; width: 8; height: 8; radius: 4
-                                                                color: root.getAccentContrastColor(parent.color)
-                                                                visible: root.lobeAccentName===swatch.modelData.name
-                                                            }
-                                                            MouseArea { id: swatchMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.chooseAccent(swatch.modelData.name) }
-                                                            ToolTip.visible: swatchMouse.containsMouse || activeFocus
-                                                            ToolTip.text: modelData.name; ToolTip.delay: 400
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Text {
-                                            text: root.tr("settings.selected_accent", "Selected Accent:") + " " + root.lobeAccentName + " (" + root.lobeAccent + ")"
-                                            color: root.textMuted
-                                            font.family: root.fontMono
-                                            font.pixelSize: 11
-                                        }
+                                    GalSwatchGrid {
+                                        objectName: "appearanceAccent"
+                                        Layout.fillWidth: true
+                                        title: root.tr("settings.accent_color_title", "Accent Color")
+                                        options: root.lobeColors.map(option => ({
+                                            key: option.name,
+                                            label: option.name.replace(/^Lobe /, ""),
+                                            color: root.isDarkTheme ? option.darkSwatch : option.lightSwatch,
+                                            ink: root.isDarkTheme ? option.darkSwatchInk : option.lightSwatchInk
+                                        }))
+                                        selectedKey: root.lobeAccentName
+                                        ink: root.textPrimary
+                                        border: root.borderSubtle
+                                        onSelected: key => root.chooseAccent(key)
                                     }
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: root.borderSubtle }
@@ -5011,72 +4887,33 @@ ApplicationWindow {
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 10
-                                        Text {
-                                            text: root.tr("settings.background_palette", "Background undertone")
-                                            color: root.textPrimary; font.family: root.fontMain; font.pixelSize: 12; font.weight: Font.DemiBold
-                                        }
-                                        Flow {
+                                        GalSwatchGrid {
+                                            objectName: "appearanceTone"
                                             Layout.fillWidth: true
-                                            spacing: 8
-                                            Repeater {
-                                                model: root.backgroundTones
-                                                delegate: Rectangle {
-                                                    id: toneSwatch
-                                                    required property var modelData
-                                                    readonly property string toneTitle: root.toneTitle(modelData,root.isDarkTheme)
-                                                    width: 170; height: 38; radius: 8
-                                                    color: root.toneColorFor(modelData.id,root.isDarkTheme,root.isDarkTheme?.08:.04)
-                                                    border.width: activeFocus || root.backgroundToneName===modelData.id ? 2 : 1
-                                                    border.color: activeFocus || root.backgroundToneName===modelData.id ? root.textPrimary : root.borderSubtle
-                                                    activeFocusOnTab: true
-                                                    Accessible.role: Accessible.Button
-                                                    Accessible.name: toneTitle
-                                                    Accessible.onPressAction: root.backgroundToneName=modelData.id
-                                                    Keys.onSpacePressed: root.backgroundToneName=modelData.id
-                                                    Keys.onReturnPressed: root.backgroundToneName=modelData.id
-                                                    Text {
-                                                        anchors.left: parent.left; anchors.leftMargin: 12; anchors.right: parent.right; anchors.rightMargin: 34; anchors.verticalCenter: parent.verticalCenter
-                                                        elide: Text.ElideRight
-                                                        text: toneSwatch.toneTitle
-                                                        color: root.getAccentContrastColor(toneSwatch.color)
-                                                        font.family: root.fontMain; font.pixelSize: 12; font.weight: Font.Medium
-                                                    }
-                                                    Image {
-                                                        anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
-                                                        width: 16; height: 16
-                                                        visible: root.backgroundToneName===toneSwatch.modelData.id
-                                                        source: root.sharedIconSource("check",root.getAccentContrastColor(toneSwatch.color))
-                                                        sourceSize: Qt.size(16*root.dpr,16*root.dpr)
-                                                    }
-                                                    MouseArea {
-                                                        id: toneMouse; anchors.fill: parent; hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: root.backgroundToneName=toneSwatch.modelData.id
-                                                    }
-                                                    ToolTip.visible: toneMouse.containsMouse || activeFocus
-                                                    ToolTip.text: toneTitle; ToolTip.delay: 350
-                                                }
-                                            }
-                                        }
-                                        Text {
-                                            text: root.tr("settings.selected_undertone","Selected undertone:")+" "+root.toneTitle(root.toneDefinition(root.backgroundToneName)||root.backgroundTones[0],root.isDarkTheme)
-                                            color: root.textMuted; font.family: root.fontMain; font.pixelSize: 11
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: root.tr("settings.paired_undertone","A coordinated material pair connects the dark and light themes.")
-                                            color: root.textMuted; font.family: root.fontMain; font.pixelSize: 11
+                                            title: root.tr("settings.background_palette", "Background undertone")
+                                            maximumColumns: 4
+                                            minimumTileWidth: 76
+                                            options: root.backgroundTones.map(tone => ({
+                                                key: tone.id,
+                                                label: root.toneTitle(tone, root.isDarkTheme),
+                                                color: root.isDarkTheme ? tone.dark : tone.light,
+                                                ink: root.isDarkTheme ? tone.darkSwatchInk : tone.lightSwatchInk
+                                            }))
+                                            selectedKey: root.backgroundToneName
+                                            ink: root.textPrimary
+                                            border: root.borderSubtle
+                                            onSelected: key => root.backgroundToneName = key
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text {
                                                 text: root.isDarkTheme?root.tr("settings.background_brightness","Background brightness"):root.tr("settings.background_softness","Background softness")
-                                                color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11
+                                                color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption
                                             }
                                             Item { Layout.fillWidth: true }
                                             Text {
                                                 text: root.backgroundToneName==="pure"?(root.isDarkTheme?"#000000":"#ffffff"):Math.round((root.isDarkTheme?root.bgDarkness:root.lightBrightness)*100)+"%"
-                                                color: root.textMuted; font.family: root.fontMono; font.pixelSize: 11
+                                                color: root.textMuted; font.family: root.fontMono; font.pixelSize: root.typography.caption
                                             }
                                         }
                                         LobeSlider {
@@ -5104,30 +4941,26 @@ ApplicationWindow {
                                             text: root.tr("settings.glass_atmosphere_title", "Glassmorphism & Atmospheric Effects")
                                             color: root.textPrimary
                                             font.family: root.fontMain
-                                            font.pixelSize: 12
+                                            font.pixelSize: root.typography.secondary
                                             font.weight: Font.DemiBold
                                         }
 
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: 16
-                                            LobeSwitch {
-                                                text: root.tr("settings.glass_enable", "Enable Frosted Glass & Translucency")
-                                                checked: root.enableGlass
-                                                onCheckedChanged: root.enableGlass = checked
-                                            }
-
-                                            LobeSwitch {
-                                                text: root.tr("settings.specular_enable", "Specular Edge Highlights")
-                                                checked: root.enableSpecular
-                                                onCheckedChanged: root.enableSpecular = checked
-                                            }
-
-                                            LobeSwitch {
-                                                text: root.tr("settings.aurora_enable", "Aurora Borealis Glow")
-                                                checked: root.enableAurora
-                                                onCheckedChanged: root.enableAurora = checked
-                                            }
+                                        AppearanceSwitch {
+                                            objectName: "appearanceGlass"
+                                            text: root.tr("settings.glass_enable", "Glass effect")
+                                            checked: root.enableGlass
+                                            onToggled: root.enableGlass = checked
+                                        }
+                                        AppearanceSwitch {
+                                            text: root.tr("settings.specular_enable", "Specular Edge Highlights")
+                                            enabled: root.enableGlass
+                                            checked: root.enableSpecular
+                                            onToggled: root.enableSpecular = checked
+                                        }
+                                        AppearanceSwitch {
+                                            text: root.tr("settings.aurora_enable", "Aurora Borealis Glow")
+                                            checked: root.enableAurora
+                                            onToggled: root.enableAurora = checked
                                         }
 
                                         ColumnLayout {
@@ -5136,8 +4969,8 @@ ApplicationWindow {
                                             spacing: 8
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Text { text: root.tr("ux.aurora_intensity", "Aurora intensity"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: 12; Layout.fillWidth: true }
-                                                Text { text: Math.round(root.auroraIntensity * 100) + "%"; color: root.textMuted; font.family: root.fontMono; font.pixelSize: 11 }
+                                                Text { text: root.tr("ux.aurora_intensity", "Aurora intensity"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: root.typography.secondary; Layout.fillWidth: true }
+                                                Text { text: Math.round(root.auroraIntensity * 100) + "%"; color: root.textMuted; font.family: root.fontMono; font.pixelSize: root.typography.caption }
                                             }
                                             LobeSlider {
                                                 Layout.fillWidth: true
@@ -5163,14 +4996,14 @@ ApplicationWindow {
                                                     text: root.tr("settings.glass_opacity_title", "Surface Glass Translucency (Opacity)")
                                                     color: root.textPrimary
                                                     font.family: root.fontMain
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                                 Item { Layout.fillWidth: true }
                                                 Text {
                                                     text: Math.round(root.glassOpacity * 100) + "%"
                                                     color: root.textMuted
                                                     font.family: root.fontMono
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                             }
 
@@ -5195,14 +5028,14 @@ ApplicationWindow {
                                                     text: root.tr("settings.glass_blur_title", "Backdrop Blur Intensity")
                                                     color: root.textPrimary
                                                     font.family: root.fontMain
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                                 Item { Layout.fillWidth: true }
                                                 Text {
                                                     text: Math.round(root.glassBlurAmount * 100) + "%"
                                                     color: root.textMuted
                                                     font.family: root.fontMono
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                             }
 
@@ -5228,7 +5061,7 @@ ApplicationWindow {
                                         text: root.tr("settings.masonry_title", "Masonry Wall & Columns")
                                         color: root.textPrimary
                                         font.family: root.fontMain
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.typography.secondary
                                         font.weight: Font.DemiBold
                                     }
 
@@ -5245,9 +5078,9 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: root.tr("settings.manual_columns", "Manual Columns"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Text { text: root.tr("settings.manual_columns", "Manual Columns"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                             Item { Layout.fillWidth: true }
-                                            Text { text: root.manualColumns + " " + root.tr("settings.columns_unit", "columns"); color: root.textMuted; font.family: root.fontMono; font.pixelSize: 11 }
+                                            Text { text: root.manualColumns + " " + root.tr("settings.columns_unit", "columns"); color: root.textMuted; font.family: root.fontMono; font.pixelSize: root.typography.caption }
                                         }
 
                                         LobeSlider {
@@ -5268,9 +5101,9 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: root.tr("settings.card_gap", "Card Gap / Margin"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Text { text: root.tr("settings.card_gap", "Card Gap / Margin"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                             Item { Layout.fillWidth: true }
-                                            Text { text: root.itemSpacing + " px"; color: root.textMuted; font.family: root.fontMono; font.pixelSize: 11 }
+                                            Text { text: root.itemSpacing + " px"; color: root.textMuted; font.family: root.fontMono; font.pixelSize: root.typography.caption }
                                         }
 
                                         LobeSlider {
@@ -5301,7 +5134,7 @@ ApplicationWindow {
                                             text: root.tr("settings.preview_mode", "Preview Mode")
                                             color: root.textPrimary
                                             font.family: root.fontMain
-                                            font.pixelSize: 12
+                                            font.pixelSize: root.typography.secondary
                                             font.weight: Font.DemiBold
                                         }
 
@@ -5334,7 +5167,7 @@ ApplicationWindow {
                                                          text: modelData.name
                                                          color: root.previewDisplayMode === modelData.mode ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
                                                          font.family: root.fontMain
-                                                         font.pixelSize: 11
+                                                         font.pixelSize: root.typography.caption
                                                          font.weight: root.previewDisplayMode === modelData.mode ? Font.DemiBold : Font.Normal
                                                     }
                                                     MouseArea {
@@ -5350,13 +5183,13 @@ ApplicationWindow {
                                             text: root.tr("settings.preview_desc", "Inspector Preview and Hover Popup are mutually exclusive. Hover popup appears after holding the mouse cursor on an image for ~380ms.")
                                             color: root.textMuted
                                             font.family: root.fontMain
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.typography.caption
                                         }
 
                                         // Size Presets Row
                                         RowLayout {
                                             spacing: 8
-                                            Text { text: root.tr("settings.preview_size", "Preview Size:"); color: root.textMuted; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Text { text: root.tr("settings.preview_size", "Preview Size:"); color: root.textMuted; font.family: root.fontMain; font.pixelSize: root.typography.caption }
 
                                             Repeater {
                                                 model: [
@@ -5383,7 +5216,7 @@ ApplicationWindow {
                                                         text: modelData.name
                                                         color: root.previewSizePreset === modelData.preset ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
                                                         font.family: root.fontMain
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: root.typography.caption
                                                         font.weight: root.previewSizePreset === modelData.preset ? Font.DemiBold : Font.Normal
                                                     }
                                                     MouseArea {
@@ -5403,13 +5236,13 @@ ApplicationWindow {
 
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Text { text: root.tr("settings.manual_preview_height", "Manual Preview Height"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: 11 }
+                                                Text { text: root.tr("settings.manual_preview_height", "Manual Preview Height"); color: root.textPrimary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                                 Item { Layout.fillWidth: true }
                                                 Text {
                                                     text: root.inspectorPreviewHeight + " px"
                                                     color: root.textMuted
                                                     font.family: root.fontMono
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                             }
 
@@ -5428,7 +5261,7 @@ ApplicationWindow {
                                         // Fit Mode Switch
                                         RowLayout {
                                             spacing: 8
-                                            Text { text: root.tr("settings.image_display_mode", "Image Display Mode:"); color: root.textMuted; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Text { text: root.tr("settings.image_display_mode", "Image Display Mode:"); color: root.textMuted; font.family: root.fontMain; font.pixelSize: root.typography.caption }
 
                                             Rectangle {
                                                 height: 26
@@ -5448,7 +5281,7 @@ ApplicationWindow {
                                                     text: root.tr("settings.fit_preserve", "Aspect Fit (Preserve)")
                                                     color: root.previewFitMode === 0 ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
                                                     font.family: root.fontMain
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                                 MouseArea {
                                                     anchors.fill: parent
@@ -5475,7 +5308,7 @@ ApplicationWindow {
                                                     text: root.tr("settings.fill_crop", "Aspect Fill (Crop)")
                                                     color: root.previewFitMode === 1 ? root.getAccentContrastColor(root.lobeAccent) : root.textPrimary
                                                     font.family: root.fontMain
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: root.typography.caption
                                                 }
                                                 MouseArea {
                                                     anchors.fill: parent
@@ -5498,7 +5331,7 @@ ApplicationWindow {
                                         text: root.tr("settings.file_prefs", "File Management Preferences")
                                         color: root.textPrimary
                                         font.family: root.fontMain
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.typography.secondary
                                         font.weight: Font.DemiBold
                                     }
 
@@ -5525,7 +5358,7 @@ ApplicationWindow {
                                             text: root.tr("settings.tag_limit_title", "Sidebar Tag Cloud Limit")
                                             color: root.textPrimary
                                             font.family: root.fontMain
-                                            font.pixelSize: 12
+                                            font.pixelSize: root.typography.secondary
                                             font.weight: Font.DemiBold
                                         }
 
@@ -5535,14 +5368,14 @@ ApplicationWindow {
                                                 text: root.tr("settings.max_tags_sidebar", "Max Tags Displayed in Sidebar")
                                                 color: root.textMuted
                                                 font.family: root.fontMain
-                                                font.pixelSize: 11
+                                                font.pixelSize: root.typography.caption
                                             }
                                             Item { Layout.fillWidth: true }
                                             Text {
                                                 text: root.maxSidebarTags + " " + root.tr("inspector.tags", "tags")
                                                 color: root.lobeAccent
                                                 font.family: root.fontMono
-                                                font.pixelSize: 11
+                                                font.pixelSize: root.typography.caption
                                                 font.weight: Font.DemiBold
                                             }
                                         }
@@ -5560,7 +5393,7 @@ ApplicationWindow {
                                             text: root.tr("settings.tag_limit_desc", "Default: 80 tags. Sets how many frequent tags are shown in the left sidebar (range: 20 to 200).")
                                             color: root.textMuted
                                             font.family: root.fontMain
-                                            font.pixelSize: 10
+                                            font.pixelSize: root.typography.caption
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                         }
@@ -5577,14 +5410,14 @@ ApplicationWindow {
                                             text: root.tr("settings.active_library_path", "Active Library Path (Auto-saved & Restored at Startup):")
                                             color: root.textMuted
                                             font.family: root.fontMain
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.typography.caption
                                         }
 
                                         Text {
                                             text: gallery.currentFolder || root.tr("settings.no_folder_opened", "(No folder opened)")
                                             color: root.textPrimary
                                             font.family: root.fontMono
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.typography.caption
                                             wrapMode: Text.WrapAnywhere
                                             Layout.fillWidth: true
                                         }
@@ -5608,7 +5441,7 @@ ApplicationWindow {
                                             text: root.tr("settings.danbooru_dict_title", "Danbooru & TagComplete Dictionary (Forge-Neo)")
                                             color: root.textPrimary
                                             font.family: root.fontMain
-                                            font.pixelSize: 12
+                                            font.pixelSize: root.typography.secondary
                                             font.weight: Font.DemiBold
                                         }
 
@@ -5624,7 +5457,7 @@ ApplicationWindow {
                                                     root.tr("settings.danbooru_inactive", "Default built-in heuristics active (no CSV loaded)")
                                                 color: root.textPrimary
                                                 font.family: root.fontMain
-                                                font.pixelSize: 11
+                                                font.pixelSize: root.typography.caption
                                             }
                                         }
 
@@ -5632,7 +5465,7 @@ ApplicationWindow {
                                             text: tagAuto.csvPath || "(Auto-detect path)"
                                             color: root.textMuted
                                             font.family: root.fontMono
-                                            font.pixelSize: 10
+                                            font.pixelSize: root.typography.caption
                                             wrapMode: Text.WrapAnywhere
                                             Layout.fillWidth: true
                                         }
@@ -5659,7 +5492,7 @@ ApplicationWindow {
                                             text: root.tr("settings.csv_desc", "Tags from CSV classify Characters, Artists, Series, and Meta styles in the left sidebar.")
                                             color: root.textMuted
                                             font.family: root.fontMain
-                                            font.pixelSize: 10
+                                            font.pixelSize: root.typography.caption
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                         }
@@ -5685,7 +5518,7 @@ ApplicationWindow {
                                             text: root.tr("settings.language_desc", "Select language across the application (20 popular languages)")
                                             color: root.textMuted
                                             font.family: root.fontMain
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.typography.caption
                                         }
                                     }
 
@@ -5702,7 +5535,7 @@ ApplicationWindow {
                                             delegate: Rectangle {
                                                 id: langCard
                                                 Layout.fillWidth: true
-                                                height: 50
+                                                height: 54
                                                 radius: 8
                                                 clip: true
                                                 property bool isSelected: gallery.currentLanguage === modelData.code
@@ -5744,19 +5577,24 @@ ApplicationWindow {
                                                         spacing: 2
 
                                                         RowLayout {
+                                                            Layout.fillWidth: true
                                                             spacing: 6
                                                             Text {
+                                                                Layout.fillWidth: true
+                                                                elide: Text.ElideRight
                                                                 text: modelData.nativeName
-                                                                color: langCard.isSelected ? (root.isDarkTheme ? "#ffffff" : root.lobeAccent) : root.textPrimary
+                                                                color: langCard.isSelected ? (root.isDarkTheme ? "#ffffff" : root.accentInk) : root.textPrimary
                                                                 font.family: root.fontMain
-                                                                font.pixelSize: 12
+                                                                font.pixelSize: root.typography.secondary
                                                                 font.weight: langCard.isSelected ? Font.DemiBold : Font.Normal
                                                             }
                                                             Text {
+                                                                Layout.maximumWidth: 105
+                                                                elide: Text.ElideRight
                                                                 text: modelData.name !== modelData.nativeName ? ("(" + modelData.name + ")") : ""
                                                                 color: root.textMuted
                                                                 font.family: root.fontMain
-                                                                font.pixelSize: 10
+                                                                font.pixelSize: root.typography.caption
                                                                 visible: modelData.name !== modelData.nativeName
                                                             }
                                                         }
@@ -5765,7 +5603,7 @@ ApplicationWindow {
                                                             text: modelData.region + " • " + modelData.code
                                                             color: root.textSecondary
                                                             font.family: root.fontMono
-                                                            font.pixelSize: 9
+                                                            font.pixelSize: root.typography.caption
                                                         }
                                                     }
                                                 }
@@ -5798,8 +5636,8 @@ ApplicationWindow {
                                             text: "galIMV"
                                             color: root.textPrimary
                                             font.family: root.fontMain
-                                            font.pixelSize: 18
-                                            font.weight: Font.Bold
+                                            font.pixelSize: root.typography.brand
+                                            font.weight: Font.DemiBold
                                         }
                                         Rectangle {
                                             height: 20
@@ -5811,10 +5649,10 @@ ApplicationWindow {
                                             Text {
                                                 id: vText
                                                 anchors.centerIn: parent
-                                                text: "v1.2.0"
+                                                text: "v2.0.0"
                                                 color: root.lobeAccent
                                                 font.family: root.fontMono
-                                                font.pixelSize: 10
+                                                font.pixelSize: root.typography.caption
                                                 font.weight: Font.DemiBold
                                             }
                                         }
@@ -5824,7 +5662,7 @@ ApplicationWindow {
                                         text: root.tr("settings.about_subtitle", "Local image viewer and Stable Diffusion generation metadata studio.")
                                         color: root.textPrimary
                                         font.family: root.fontMain
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.typography.secondary
                                     }
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: root.borderSubtle }
@@ -5833,20 +5671,19 @@ ApplicationWindow {
                                         text: root.tr("settings.about_tech_specs", "TECHNICAL SPECIFICATIONS")
                                         color: root.textSecondary
                                         font.family: root.fontMain
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.typography.caption
                                         font.weight: Font.DemiBold
-                                        font.letterSpacing: 1.0
                                     }
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 5
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_core", "• Core: C++20, Qt 6.8 (64-bit MinGW)"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_parser", "• Metadata: PNG text chunks, ComfyUI graphs and companion .txt files"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_formats", "• Generation data: Automatic1111 parameters, ComfyUI graphs, NovelAI JSON"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_cache", "• Indexing: Local on-disk binary metadata cache for instant startup"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_autocomplete", "• Autocomplete: Danbooru CSV prefix & substring matching (15 suggestions)"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_grouping", "• Grouping: Folder, Checkpoint / Model, Creation Date"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_core", "• Core: C++20, Qt 6.8 (64-bit MinGW)"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_parser", "• Metadata: PNG text chunks, ComfyUI graphs and companion .txt files"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_formats", "• Generation data: Automatic1111 parameters, ComfyUI graphs, NovelAI JSON"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_cache", "• Indexing: Local on-disk binary metadata cache for instant startup"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_autocomplete", "• Autocomplete: Danbooru CSV prefix & substring matching (15 suggestions)"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.tech_grouping", "• Grouping: Folder, Checkpoint / Model, Creation Date"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                     }
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: root.borderSubtle }
@@ -5855,9 +5692,8 @@ ApplicationWindow {
                                         text: root.tr("settings.about_shortcuts", "KEYBOARD SHORTCUTS")
                                         color: root.textSecondary
                                         font.family: root.fontMain
-                                        font.pixelSize: 11
+                                        font.pixelSize: root.typography.caption
                                         font.weight: Font.DemiBold
-                                        font.letterSpacing: 1.0
                                     }
 
                                     GridLayout {
@@ -5869,78 +5705,78 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Space / F"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_fullscreen", "Fullscreen preview"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Space / F"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_fullscreen", "Fullscreen preview"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Esc"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_close", "Close / Deselect / Clear"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "← / →"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_prev_next", "Previous / Next image"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Ctrl + A"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_select_all", "Select all visible"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Esc"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_close", "Close / Deselect / Clear"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_shift_click", "Shift+Click"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_range_select", "Range selection"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "← / →"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_prev_next", "Previous / Next image"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_ctrl_click", "Ctrl+Click"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_toggle_select", "Toggle individual selection"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Delete"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_delete", "Send to Recycle Bin"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "B / I"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_sidebars", "Toggle Left / Right sidebars"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Ctrl + A"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_select_all", "Select all visible"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Ctrl + ,"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_settings", "Settings dialog"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_shift_click", "Shift+Click"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_range_select", "Range selection"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "+ / - / 0"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_zoom", "Zoom in / out / reset"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_ctrl_click", "Ctrl+Click"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_toggle_select", "Toggle individual selection"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "P"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_prompt_sheet", "Toggle metadata sheet"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Delete"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_delete", "Send to Recycle Bin"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
-                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_hold_mouse", "Hold Mouse"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: 10 } }
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "B / I"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_sidebars", "Toggle Left / Right sidebars"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "Ctrl + ,"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_settings", "Settings dialog"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "+ / - / 0"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_zoom", "Zoom in / out / reset"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Rectangle { width: 70; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: "P"; color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_prompt_sheet", "Toggle metadata sheet"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: root.typography.caption }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Rectangle { width: 150; height: 20; radius: 4; color: root.bgCard; border.color: root.borderSubtle; border.width: 1; Text { anchors.centerIn: parent; text: root.tr("settings.key_hold_mouse", "Hold Mouse"); color: root.textPrimary; font.family: root.fontMono; font.pixelSize: root.typography.caption } }
                                             Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.tr("settings.sc_hover_preview", "Open hover preview"); color: root.textSecondary; font.family: root.fontMain; font.pixelSize: 11 }
                                         }
                                     }
@@ -6342,14 +6178,11 @@ ApplicationWindow {
             radius: 10
             clip: true
             visible: root.showModalPromptSheet && !!(gallery.selectedImage.prompt || gallery.selectedImage.modelName)
-            color: root.isDarkTheme ? "#111117" : "#f8f8fc"
-            border.color: root.borderSubtle
-            border.width: 1
+            color: "transparent"
 
-            SurfaceSheen {
+            OverlayGlass {
                 anchors.fill: parent
-                cornerRadius: parent.radius || 0
-                highlightColor: root.borderSpecular
+                radius: modalPromptDrawer.radius
             }
 
             ColumnLayout {
@@ -6361,12 +6194,11 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
-                        text: root.tr("inspector.parameters", "GENERATION METADATA").toUpperCase()
+                        text: root.tr("inspector.parameters", "Generation metadata")
                         color: root.textSecondary
                         font.family: root.fontMain
-                        font.pixelSize: 11
+                        font.pixelSize: root.typography.secondary
                         font.weight: Font.DemiBold
-                        font.letterSpacing: 1.1
                     }
                     Item { Layout.fillWidth: true }
 

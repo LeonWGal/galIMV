@@ -235,6 +235,7 @@
     "key_hold_mouse": "Tahan tombol mouse"
   },
   "ux": {
+    "deleting": "Menghapus gambar…",
     "library": "Perpustakaan",
     "search": "Cari perpustakaan",
     "reset_filters": "Setel ulang filter",

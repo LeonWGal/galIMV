@@ -24,6 +24,10 @@
 #include <QtEndian>
 #include <zlib.h>
 #include "../src/gallery_model.h"
+#ifdef Q_OS_WIN
+#include <QScopeGuard>
+#include <windows.h>
+#endif
 
 class RegressionTests : public QObject {
     Q_OBJECT
@@ -154,6 +158,35 @@ private slots:
         GalleryModel gallery(&tags);scan(gallery,storage.filePath("sidecar"));gallery.selectImage(0);
         QCOMPARE(gallery.totalCount(),1);QVERIFY(gallery.selectedImage().value("prompt").toString().isEmpty());
     }
+    void unchangedLibraryReusesCacheAndExternalChangesAreReconciled() {
+        const QString folder = storage.filePath("warm-start");
+        const QString first = fixture("warm-start/sub/a.png");
+        const QString second = fixture("warm-start/b.png");
+        TagAutocomplete tags;
+        { GalleryModel gallery(&tags); scan(gallery, folder); }
+        QFile cache(GalleryModel::getCacheFilePath(folder));
+        QVERIFY(cache.open(QIODevice::ReadWrite));
+        const auto oldDate = QDateTime::fromMSecsSinceEpoch(946684800000);
+        QVERIFY(cache.setFileTime(oldDate, QFileDevice::FileModificationTime));
+        cache.close();
+        {
+            GalleryModel gallery(&tags);
+            scan(gallery, folder);
+            QCOMPARE(gallery.totalCount(), 2);
+        }
+        QCOMPARE(QFileInfo(cache).lastModified(), oldDate);
+
+        QVERIFY(QFile::remove(first));
+        const QString added = fixture("warm-start/sub/c.png");
+        write(storage.filePath("warm-start/b.txt"), "external prompt");
+        GalleryModel gallery(&tags);
+        scan(gallery, folder);
+        QCOMPARE(gallery.totalCount(), 2);
+        QCOMPARE(gallery.indexForPath(first), -1);
+        QVERIFY(gallery.indexForPath(added) >= 0);
+        gallery.selectImage(gallery.indexForPath(second));
+        QCOMPARE(gallery.selectedImage().value("prompt").toString(), QString("external prompt"));
+    }
     void staleScansCannotPopulateNewFolder() {
         fixture("old-folder/a.png");fixture("new-folder/z.png");
         TagAutocomplete tags; GalleryModel gallery(&tags);
@@ -211,6 +244,113 @@ private slots:
         QCOMPARE(gallery.selectedCount(),1);QCOMPARE(gallery.pathAt(0),second);
         QVERIFY(gallery.deleteFile(second,false));QCOMPARE(gallery.totalCount(),0);
         QVERIFY(gallery.selectedImage().isEmpty());QCOMPARE(gallery.selectedCount(),0);
+    }
+    void deletionKeepsScrollPositionWhileLargeLayoutIsRebuilt() {
+        for (int i = 0; i < 300; ++i)
+            fixture(QString("delete-scroll/%1.png").arg(i, 3, 10, QLatin1Char('0')));
+        TagAutocomplete tags;
+        GalleryModel gallery(&tags);
+        scan(gallery, storage.filePath("delete-scroll"));
+        gallery.setSortMode(2);
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("gallery", &gallery);
+        engine.rootContext()->setContextProperty("tagAuto", &tags);
+        engine.load(QUrl("qrc:/galIMV/qml/main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto* viewport = findItem(window->contentItem(), "masonryViewport");
+        QVERIFY(viewport);
+        auto* scrollBar = findItem(window->contentItem(), "galleryScrollBar");
+        QVERIFY(scrollBar);
+        QTRY_VERIFY(gallery.layoutHeight() > 6000 && !gallery.visibleCards().isEmpty() && !gallery.isFiltering());
+        QTRY_VERIFY(scrollBar->isVisible());
+        QVERIFY(scrollBar->property("visualSize").toReal() * scrollBar->height() >= 44);
+        QVERIFY(scrollBar->mapToScene(QPointF()).x() > viewport->mapToScene(QPointF(viewport->width(), 0)).x());
+        const auto trackCenter = scrollBar->mapToScene(QPointF(scrollBar->width() / 2, scrollBar->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, trackCenter);
+        QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
+
+        viewport->setProperty("contentY", 5000);
+        QCOMPARE(viewport->property("contentY").toReal(), 5000);
+        const QString first = gallery.pathAt(0);
+        QVERIFY(gallery.deleteFile(first, false));
+        QCOMPARE(viewport->property("contentY").toReal(), 5000);
+        QTRY_VERIFY(!gallery.isFiltering() && !gallery.visibleCards().isEmpty());
+        QCOMPARE(viewport->property("contentY").toReal(), 5000);
+        QCOMPARE(gallery.indexForPath(first), -1);
+
+        QCOMPARE(gallery.deleteFiles({gallery.pathAt(0), gallery.pathAt(1)}, false), 2);
+        QTRY_VERIFY(!gallery.isFiltering() && !gallery.visibleCards().isEmpty());
+        QCOMPARE(viewport->property("contentY").toReal(), 5000);
+        QCOMPARE(gallery.rowCount(), 297);
+
+        viewport->setProperty("contentY", gallery.layoutHeight() - viewport->height());
+        const QString last = gallery.pathAt(gallery.rowCount() - 1);
+        {
+#ifdef Q_OS_WIN
+            const QString nativePath = QDir::toNativeSeparators(last);
+            const HANDLE reader = CreateFileW(reinterpret_cast<const wchar_t*>(nativePath.utf16()),
+                                              GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                              FILE_ATTRIBUTE_NORMAL, nullptr);
+            QVERIFY(reader != INVALID_HANDLE_VALUE);
+            const auto closeReader = qScopeGuard([reader] { CloseHandle(reader); });
+#endif
+            gallery.deleteFilesAsync({last}, false);
+#ifdef Q_OS_WIN
+            QTest::qWait(12);
+            QVERIFY(gallery.isDeleting());
+#endif
+        }
+        QTRY_VERIFY(!gallery.isDeleting());
+        QCOMPARE(gallery.rowCount(), 296);
+        QVERIFY(!QFile::exists(last));
+        QTRY_VERIFY(!gallery.isFiltering() && !gallery.visibleCards().isEmpty());
+        const qreal bottom = gallery.layoutHeight() - viewport->height();
+        QTRY_VERIFY(qAbs(viewport->property("contentY").toReal() - bottom) <= 1);
+    }
+    void asyncDeletionUpdatesGroupsAndTagsWithoutClearingSurvivingCards() {
+        const QString first = fixture("delete-groups/first/a.png");
+        const QString second = fixture("delete-groups/second/b.png");
+        const QString survivor = fixture("delete-groups/second/c.png");
+        const QString hidden = fixture("delete-groups/third/d.png");
+        write(storage.filePath("delete-groups/first/a.txt"), "wanted, unique_delta_tag");
+        write(storage.filePath("delete-groups/second/b.txt"), "wanted, paired");
+        write(storage.filePath("delete-groups/second/c.txt"), "wanted, paired");
+        write(storage.filePath("delete-groups/third/d.txt"), "unrelated");
+        TagAutocomplete tags;
+        GalleryModel gallery(&tags);
+        scan(gallery, storage.filePath("delete-groups"));
+        gallery.setSearchQuery("wanted");
+        gallery.setGroupMode(1);
+        QCOMPARE(gallery.groupList().size(), 2);
+        QCOMPARE(gallery.rowCount(), 3);
+        QVERIFY(!tags.suggest("unique_delta").isEmpty());
+        gallery.selectSingle(gallery.indexForPath(survivor));
+
+        bool blankViewport = false;
+        connect(&gallery, &GalleryModel::viewportChanged, &gallery, [&]() {
+            blankViewport |= gallery.visibleCards().isEmpty();
+        });
+        gallery.deleteFilesAsync({first, second, first}, false);
+        QVERIFY(gallery.isDeleting());
+        QTRY_VERIFY(!gallery.isDeleting());
+        QCOMPARE(gallery.totalCount(), 2);
+        QCOMPARE(gallery.rowCount(), 1);
+        QCOMPARE(gallery.pathAt(0), survivor);
+        QCOMPARE(gallery.groupList().size(), 1);
+        QCOMPARE(gallery.groupList().first().toMap().value("count").toInt(), 1);
+        QCOMPARE(gallery.selectedCount(), 1);
+        QVERIFY(!blankViewport);
+        QVERIFY(!QFile::exists(first));
+        QVERIFY(!QFile::exists(second));
+        QVERIFY(!QFile::exists(storage.filePath("delete-groups/first/a.txt")));
+        QVERIFY(QFile::exists(hidden));
+        QVERIFY(tags.suggest("unique_delta").isEmpty());
+        const auto top = gallery.getFilteredTopTags(-1);
+        QCOMPARE(top.size(), 2);
+        for (const auto& tag : top) QCOMPARE(tag.toMap().value("count").toInt(), 1);
     }
     void sharedSidecarsRemainWithTheOtherImage() {
         const auto png=fixture("shared/a.png");fixture("shared/a.jpg");
@@ -442,8 +582,16 @@ private slots:
         viewport->setProperty("contentY", 10);
         QTest::qWait(100); QVERIFY(stableHeader);
         auto* groupButton = findItem(header, "groupSelectionButton"); QVERIFY(groupButton);
+        QVERIFY(groupButton->width() <= 40);
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, groupButton->mapToScene(QPointF(groupButton->width() / 2, groupButton->height() / 2)).toPoint());
         QTRY_COMPARE(gallery.selectedCount(), 0);
+        auto* collapseButton = findItem(header, "groupCollapseButton"); QVERIFY(collapseButton);
+        const auto collapseCenter = collapseButton->mapToScene(QPointF(collapseButton->width() / 2, collapseButton->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, collapseCenter);
+        QTRY_VERIFY(header->property("isCollapsed").toBool());
+        QTRY_COMPARE(cardCount(window->contentItem()), 4);
+        for (const auto& visible : gallery.visibleCards())
+            QVERIFY(visible.toMap().value("relativeDir") != header->property("groupTitle"));
         window->close();
     }
     void confirmationKeepsFileIdentityAfterSorting() {
@@ -460,7 +608,8 @@ private slots:
         gallery.setSortMode(3);
         auto* dialog=root->findChild<QObject*>("deleteImageDialog");QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog,"accept"));
-        QVERIFY(!QFile::exists(first));QVERIFY(QFile::exists(second));QCOMPARE(gallery.totalCount(),1);
+        QTRY_COMPARE(gallery.totalCount(),1);
+        QVERIFY(!QFile::exists(first));QVERIFY(QFile::exists(second));
     }
     void uiSearchSelectionAndNavigation() {
         for (int i = 0; i < 80; ++i) fixture(QString("ux/%1.png").arg(i, 3, 10, QLatin1Char('0')));
@@ -597,6 +746,12 @@ private slots:
         QTRY_VERIFY(window->property("settingsModalOpen").toBool());
         QCOMPARE(window->property("activeSettingsTab").toInt(), 1);
         QVERIFY(!popup->property("visible").toBool());
+        auto* settingsTab = findItem(window->contentItem(), "settingsTab-1"); QVERIFY(settingsTab);
+        QTRY_COMPARE(window->activeFocusItem(), settingsTab);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_COMPARE(window->property("activeSettingsTab").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(window->property("activeSettingsTab").toInt(), 1);
         window->setProperty("settingsModalOpen", false);
         window->setProperty("showInspector", false);
         QTRY_VERIFY(!welcome->isVisible());
@@ -634,7 +789,19 @@ private slots:
             QVERIFY((std::max(a,b)+.05)/(std::min(a,b)+.05)>=4.5);
         }
         window->setProperty("enableGlass",true);
-        QVERIFY(window->property("bgGlassPanel").value<QColor>().alphaF()<1.0);
+        auto* popup = window->findChild<QObject*>("libraryStatusPopup");
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        auto* background = popup->property("background").value<QQuickItem*>();
+        QVERIFY(background);
+        if (background->property("hardwareAvailable").toBool()) {
+            QTRY_VERIFY(background->property("frosted").toBool());
+            QVERIFY(background->property("fillAlpha").toReal() < 0.85);
+        } else {
+            QVERIFY(!background->property("frosted").toBool());
+            QVERIFY(background->property("fillAlpha").toReal() > 0.9);
+        }
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
         QCOMPARE(window->property("bgInput").value<QColor>().alphaF(),1.0);
         window->close();
     }
@@ -715,7 +882,7 @@ private slots:
             }
             QCOMPARE(gallery.loadSetting("ui/backgroundToneName").toString(),tone.value("id").toString());
         }
-        QCOMPARE(hashes.size(),12);QGuiApplication::setWindowIcon(original);
+        QCOMPARE(hashes.size(),accents.size());QGuiApplication::setWindowIcon(original);
         window->setProperty("backgroundToneName","pure");window->setProperty("isDarkTheme",true);
         QCOMPARE(window->property("bgApp").value<QColor>(),QColor("#000000"));
         window->setProperty("isDarkTheme",false);QCOMPARE(window->property("bgApp").value<QColor>(),QColor("#ffffff"));
@@ -750,7 +917,8 @@ private slots:
         QCOMPARE(window->property("lobeAccentName").toString(),QString("Lobe Gold"));
         window->setProperty("lobeAccentName","Monochrome Zinc");
         QVERIFY(QMetaObject::invokeMethod(window,"applySelectedAccent"));
-        QCOMPARE(window->property("lobeAccentName").toString(),QString("Lobe Blue"));
+        QCOMPARE(window->property("lobeAccentName").toString(),QString("Lobe Lime"));
+        window->setProperty("enableGlass",true);
         window->setProperty("glassBlurAmount",.45);window->setProperty("glassOpacity",.8);
         QCOMPARE(gallery.loadSetting("ui/glassBlurAmount").toDouble(),.45);
         QCOMPARE(gallery.loadSetting("ui/glassOpacity").toDouble(),.8);
@@ -776,6 +944,51 @@ private slots:
         QCOMPARE(restored.rootObjects().first()->property("glassBlurAmount").toDouble(),.45);
         restored.rootObjects().first()->setProperty("visible",false);
     }
+    void glassKeepsNeutralSurfacesAcrossAccents() {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\n"
+            "import \"qrc:/galIMV/qml\"\n"
+            "Window {\n"
+            "id: testWindow\n"
+            "visible: true\n"
+            "opacity: 0\n"
+            "flags: Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput\n"
+            "width: 240; height: 160\n"
+            "property color accent: \"#ccf25b\"\n"
+            "property bool dark: true\n"
+            "GalBackdrop {\n"
+            "id: scene\n"
+            "anchors.fill: parent\n"
+            "canvas: dark ? \"#17191b\" : \"#f3f4f1\"\n"
+            "dark: testWindow.dark; accent: testWindow.accent\n"
+            "}\n"
+            "GalGlass {\n"
+            "anchors.fill: parent; anchors.margins: 12\n"
+            "sourceScene: scene\n"
+            "tintColor: dark ? \"#222527\" : \"#ffffff\"\n"
+            "dark: testWindow.dark; accent: testWindow.accent\n"
+            "}\n"
+            "}\n", QUrl("qrc:/galIMV/qml/NeutralGlass.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow*>(object.get());
+        QVERIFY(window);
+        for (bool dark : {true, false}) {
+            window->setProperty("dark", dark);
+            window->setProperty("accent", QColor("#ccf25b"));
+            QTest::qWait(100);
+            const auto lime = window->grabWindow();
+            QVERIFY(!lime.isNull());
+            QCOMPARE(lime.pixelColor(120, 80).lightness() < 128, dark);
+            window->setProperty("accent", QColor("#ff3855"));
+            QTest::qWait(100);
+            const auto red = window->grabWindow();
+            QCOMPARE(lime.copy(24, 30, 192, 100), red.copy(24, 30, 192, 100));
+            QCOMPARE(lime.pixelColor(5, 5), red.pixelColor(5, 5));
+        }
+    }
+
     void gpuGlassBlursBackdropAndKeepsForegroundSharp() {
         if(!qEnvironmentVariableIsSet("GALIMV_TEST_GLASS_GPU"))QSKIP("Run separately with a native hardware renderer.");
         QQmlEngine engine;QQmlComponent component(&engine);
@@ -800,6 +1013,43 @@ private slots:
         const auto capture=qEnvironmentVariable("GALIMV_GLASS_CAPTURE");if(!capture.isEmpty())QVERIFY(image.save(capture));
         window->close();
     }
+    void readmeGallery() {
+        const auto folder = qEnvironmentVariable("GALIMV_README_DIR");
+        if (folder.isEmpty()) QSKIP("Set GALIMV_README_DIR to render the gallery screenshots.");
+        TagAutocomplete tags;
+        GalleryModel gallery(&tags);
+        scan(gallery, testGalleryDir());
+        gallery.selectSingle(0);
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("gallery", &gallery);
+        engine.rootContext()->setContextProperty("tagAuto", &tags);
+        engine.load(QUrl("qrc:/galIMV/qml/main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1360, 860);
+        window->setProperty("enableAurora", true);
+        window->setProperty("auroraAnimated", false);
+        window->setProperty("enableGlass", true);
+        for (const QString lang : {"ru", "en"}) {
+            gallery.setLanguage(lang == "ru" ? "ru_RU" : "en_US");
+            const auto directory = folder + "/" + lang;
+            QVERIFY(QDir().mkpath(directory));
+            for (bool dark : {true, false}) {
+                window->setProperty("isDarkTheme", dark);
+                window->setProperty("backgroundToneName", dark ? "obsidian" : "charcoal");
+                QVERIFY(QMetaObject::invokeMethod(window, "chooseAccent",
+                    Q_ARG(QVariant, QString(dark ? "Lobe Cyan" : "Lobe Orange"))));
+                QTest::qWait(900);
+                QVERIFY(window->grabWindow().save(directory + (dark ? "/gallery-dark.png" : "/gallery-light.png")));
+            }
+            window->setProperty("settingsModalOpen", true);
+            QTest::qWait(500);
+            QVERIFY(window->grabWindow().save(directory + "/appearance.png"));
+            window->setProperty("settingsModalOpen", false);
+        }
+    }
+
     void gpuGlassAppearanceReview() {
         const auto folder=qEnvironmentVariable("GALIMV_GLASS_REVIEW_DIR");
         if(folder.isEmpty())QSKIP("Set GALIMV_GLASS_REVIEW_DIR for the native GPU appearance review.");
@@ -812,13 +1062,52 @@ private slots:
         auto* window=qobject_cast<QQuickWindow*>(object);QVERIFY(window);
         window->setOpacity(0);window->setFlags(Qt::Tool|Qt::FramelessWindowHint|Qt::WindowDoesNotAcceptFocus|Qt::WindowTransparentForInput);
         component.completeCreate();std::unique_ptr<QObject> owner(object);
-        window->resize(1360,860);window->setProperty("auroraAnimated",false);window->setProperty("enableGlass",true);
+        window->resize(1360,860);window->setProperty("auroraAnimated",false);
+        window->setProperty("enableAurora",true);window->setProperty("enableGlass",true);
         window->setProperty("isDarkTheme",true);
         QVERIFY(QMetaObject::invokeMethod(window,"chooseAccent",Q_ARG(QVariant,QString("Lobe Cyan"))));
         for(auto* item:window->findChildren<QQuickItem*>())if(item->objectName()=="toolbarGlass"||item->objectName()=="leftSidebarGlass"||item->objectName()=="inspectorGlass")item->setProperty("captureLive",true);
         QTest::qWait(900);
         auto* glass=window->findChild<QQuickItem*>("inspectorGlass");QVERIFY(glass);QVERIFY(glass->property("frosted").toBool());
         QVERIFY(window->grabWindow().save(folder+"/galIMV-glass-dark.png"));
+        for (const auto* name : {"modelCombo", "sortCombo", "groupCombo", "cardContextMenu"}) {
+            const QString key = QString::fromLatin1(name);
+            QObject* popup = nullptr;
+            if (key == "cardContextMenu") {
+                popup = window->findChild<QObject*>(key);
+                QVERIFY(popup);
+                popup->setProperty("filteredIndex", 0);
+                popup->setProperty("x", window->width() / 3);
+                popup->setProperty("y", window->height() / 3);
+            } else {
+                auto* combo = findItem(window->contentItem(), key);
+                QVERIFY2(combo, name);
+                popup = combo->property("popup").value<QObject*>();
+            }
+            QVERIFY2(popup, name);
+            QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+            auto* background = popup->property("background").value<QQuickItem*>();
+            QVERIFY(background);
+            QTRY_VERIFY(background->property("frosted").toBool());
+            QVERIFY(background->property("fillAlpha").toReal() < 0.85);
+            QTest::qWait(150);
+            QVERIFY(window->grabWindow().save(folder + "/" + key + ".png"));
+            QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        }
+        gallery.toggleSelect(1);
+        auto* batch = findItem(window->contentItem(), "batchGlass");
+        QVERIFY(batch);
+        QTRY_VERIFY(batch->property("frosted").toBool());
+        QCOMPARE(batch->property("sourceScene").value<QQuickItem*>(),
+                 findItem(window->contentItem(), "masonryViewport"));
+        QTest::qWait(150);
+        QVERIFY(window->grabWindow().save(folder + "/batchGlass.png"));
+        gallery.selectSingle(0);
+        gallery.setGroupMode(1);
+        auto* groupGlass = findItem(window->contentItem(), "groupGlass");
+        QVERIFY(groupGlass);
+        QTRY_VERIFY(groupGlass->property("frosted").toBool());
+        gallery.setGroupMode(0);
         window->setProperty("isDarkTheme",false);QTest::qWait(400);
         const auto lightOn=window->grabWindow();QVERIFY(lightOn.save(folder+"/galIMV-glass-light.png"));
         window->setProperty("enableAurora",false);QTest::qWait(250);const auto lightOff=window->grabWindow();
@@ -861,13 +1150,14 @@ private slots:
         auto* empty = findItem(window->contentItem(), "galleryEmptyState"); QVERIFY(empty);
         QVERIFY(empty->isVisible()); capture("welcome");
         auto* aurora = findItem(window->contentItem(), "auroraBackground"); QVERIFY(aurora);
+        window->setProperty("enableAurora", true);
         window->setProperty("auroraAnimated", false);
         window->setProperty("lobeAccent", QColor("#52c41a")); capture("aurora-green");
         aurora->setProperty("phase", 0.42); capture("aurora-green-drift");
         window->setProperty("isDarkTheme", false); capture("aurora-light");
         window->setProperty("isDarkTheme", true);
-        window->setProperty("lobeAccent", QColor("#1677ff"));
-        window->setProperty("auroraAnimated", true);
+        QVERIFY(QMetaObject::invokeMethod(window, "chooseAccent", Q_ARG(QVariant, QString("Lobe Lime"))));
+        window->setProperty("enableAurora", false);
         scan(gallery, testGalleryDir());
         QTRY_VERIFY_WITH_TIMEOUT(cardCount(window->contentItem()) > 0, 5000);
         QVERIFY(!empty->isVisible());
@@ -923,8 +1213,11 @@ private slots:
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first()); QVERIFY(window);
         auto* aurora = findItem(window->contentItem(), "auroraBackground"); QVERIFY(aurora);
         auto* animation = window->findChild<QObject*>("auroraAnimation"); QVERIFY(animation);
+        window->setProperty("enableAurora", true);
         window->requestActivate(); QTRY_VERIFY(window->isActive());
         QTRY_VERIFY(!animation->property("paused").toBool());
+        const double initialPhase = aurora->property("phase").toDouble();
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(aurora->property("phase").toDouble() - initialPhase) > 0.025, 1000);
         window->setProperty("auroraAnimated", false);
         QTRY_VERIFY(animation->property("paused").toBool());
         const double phase = aurora->property("phase").toDouble();

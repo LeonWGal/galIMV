@@ -133,10 +133,10 @@
     "tab_about": "About",
     "language_label": "Interface Language",
     "language_desc": "Select language across the application (20 popular languages)",
-    "theme_mode": "Theme Mode",
-    "dark": "Dark Theme",
-    "light": "Light Theme",
-    "accent_color_title": "Accent color (Lobe)",
+    "theme_mode": "Color theme",
+    "dark": "Dark",
+    "light": "Light",
+    "accent_color_title": "Accent color",
     "selected_accent": "Selected Accent:",
     "bg_tone_title": "Background Tone & Grayness",
     "presets": "Presets:",
@@ -161,7 +161,7 @@
     "tint_paper": "Warm Paper",
     "tint_snow": "Pure Snow",
     "glass_atmosphere_title": "Glassmorphism & Atmospheric Effects",
-    "glass_enable": "Enable Frosted Glass & Translucency",
+    "glass_enable": "Glass effect",
     "specular_enable": "Specular Edge Highlights",
     "aurora_enable": "Aurora Borealis Glow",
     "glass_opacity_title": "Surface Glass Translucency (Opacity)",
@@ -223,7 +223,7 @@
     "sc_zoom": "Zoom in / out / reset",
     "sc_prompt_sheet": "Toggle metadata sheet",
     "sc_hover_preview": "Open hover preview",
-    "background_palette": "Background undertone",
+    "background_palette": "Undertone",
     "pure_black": "Pure black",
     "pure_white": "Pure white",
     "selected_undertone": "Selected undertone:",
@@ -275,7 +275,8 @@
     "library_status": "Library status",
     "stop_scan": "Stop scanning",
     "open_folder": "Open folder",
-    "updating_short": "Updating…"
+    "updating_short": "Updating…",
+    "deleting": "Removing images…"
   },
   "undertones": {
     "zinc": {

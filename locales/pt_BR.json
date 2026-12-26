@@ -235,6 +235,7 @@
     "key_hold_mouse": "Segurar botão"
   },
   "ux": {
+    "deleting": "Removendo imagens…",
     "library": "Biblioteca",
     "search": "Biblioteca de pesquisa",
     "reset_filters": "Redefinir filtros",

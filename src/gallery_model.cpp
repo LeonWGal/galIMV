@@ -1,6 +1,7 @@
 #include "gallery_model.h"
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QRegularExpression>
 #include <QMutexLocker>
@@ -21,6 +22,7 @@
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QCollator>
+#include <QTimeZone>
 
 #if defined(Q_OS_WIN)
 #include <windows.h>
@@ -36,6 +38,12 @@ QString formatBytes(qint64 bytes) {
     if (mb < 1024.0) return QString::number(mb, 'f', 1) + " MB";
     qreal gb = mb / 1024.0;
     return QString::number(gb, 'f', 2) + " GB";
+}
+
+QString canonicalTag(const QString& tag)
+{
+    QString key = tag.trimmed().toLower();
+    return key.replace(' ', '_');
 }
 }
 
@@ -55,92 +63,92 @@ void ScannerWorker::cancel()
 void ScannerWorker::run()
 {
     QList<ImageMetadata> cachedImages;
-    if (m_loadCache && GalleryModel::loadCache(m_rootPath, cachedImages) && !m_cancelRequested) {
-        for (const auto& item : cachedImages)
+    const bool loadedCache = m_loadCache && GalleryModel::loadCache(m_rootPath, cachedImages);
+    if (m_cancelRequested) return;
+    if (loadedCache) {
+        emit cacheReady(cachedImages);
+        m_existingCache.reserve(cachedImages.size());
+        for (const auto& item : std::as_const(cachedImages))
             m_existingCache[item.filePath] = {item.fileSize, item.modifiedDate.toMSecsSinceEpoch(),
                                              item.sidecarSize, item.sidecarModifiedMSecs};
-        emit cacheReady(cachedImages);
-    }
-    QStringList nameFilters;
-    nameFilters << "*.png" << "*.jpg" << "*.jpeg" << "*.webp" << "*.bmp" << "*.jfif";
-
-    // Fast pass: collect file paths upfront for accurate, smooth progress calculation
-    QStringList allFilePaths;
-    QSet<QString> diskPaths;
-    {
-        QDirIterator itFast(m_rootPath, nameFilters, QDir::Files, QDirIterator::Subdirectories);
-        while (itFast.hasNext() && !m_cancelRequested) {
-            QString p = QDir::cleanPath(QFileInfo(itFast.next()).absoluteFilePath());
-            allFilePaths.append(p);
-            diskPaths.insert(p);
-        }
-    }
-    int totalFiles = allFilePaths.size();
-    if (m_cancelRequested) {
-        emit finished(0);
-        return;
+        cachedImages.clear();
     }
 
-    // Detect removed files if existing cache was provided
-    if (!m_existingCache.isEmpty()) {
-        QStringList removed;
-        for (auto it = m_existingCache.constBegin(); it != m_existingCache.constEnd(); ++it) {
-            if (!diskPaths.contains(it.key())) {
-                removed.append(it.key());
-            }
-        }
-        if (!removed.isEmpty() && !m_cancelRequested) {
-            emit filesRemoved(removed);
-        }
-    }
-
+    const QSet<QString> imageExtensions = {"png", "jpg", "jpeg", "webp", "bmp", "jfif"};
+    const QTimeZone utc = QTimeZone::UTC;
+    QStringList folders{m_rootPath};
     QList<ImageMetadata> batch;
-    batch.reserve(256);
     int totalFound = 0;
-    int batchThreshold = 16; // Instant first batch for <30ms paint!
-
-    for (int idx = 0; idx < totalFiles && !m_cancelRequested; ++idx) {
-        const QString& filePath = allFilePaths[idx];
-        totalFound++;
-
-        QFileInfo fi(filePath);
-        bool needRead = true;
-
-        if (m_existingCache.contains(filePath)) {
-            const auto& cached = m_existingCache.value(filePath);
-            QFileInfo txt(fi.absolutePath() + "/" + fi.completeBaseName() + ".txt");
-            if (fi.size() == cached.size && fi.lastModified().toMSecsSinceEpoch() == cached.modifiedMSecs &&
-                (txt.exists() ? txt.size() : -1) == cached.sidecarSize &&
-                (txt.exists() ? txt.lastModified().toMSecsSinceEpoch() : 0) == cached.sidecarModifiedMSecs) {
-                needRead = false; // Unchanged file from persistent cache
+    int batchThreshold = loadedCache ? 128 : 16;
+    bool cacheNeedsSave = !loadedCache;
+    QElapsedTimer progressTimer;
+    progressTimer.start();
+    while (!folders.isEmpty() && !m_cancelRequested) {
+        const QString folder = folders.takeLast();
+        QList<QFileInfo> images;
+        QHash<QString, QFileInfo> sidecars;
+        // Reuse directory entry metadata and match sidecars from the same listing.
+        QDirIterator entries(folder, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+        while (entries.hasNext() && !m_cancelRequested) {
+            const auto entry = entries.nextFileInfo();
+            if (entry.isDir()) {
+                if (!entry.isHidden() && !entry.isSymLink()) folders.append(entry.absoluteFilePath());
+                continue;
+            }
+            if (!entry.isFile()) continue;
+            const QString extension = entry.suffix().toLower();
+            if (extension == "txt") {
+                sidecars.insert(entry.fileName().toCaseFolded(), entry);
+            } else if (imageExtensions.contains(extension) && !entry.isHidden()) {
+                images.append(entry);
             }
         }
 
-        if (needRead) {
-            batch.append(MetadataReader::read(filePath, m_rootPath));
+        for (const auto& image : std::as_const(images)) {
+            if (m_cancelRequested) return;
+            ++totalFound;
+            if (progressTimer.elapsed() >= 100) {
+                emit progress(totalFound, QFileInfo(folder).fileName());
+                progressTimer.restart();
+            }
 
+            const QString filePath = image.absoluteFilePath();
+            auto previous = m_existingCache.find(filePath);
+            if (previous != m_existingCache.end()) {
+                const auto cached = previous.value();
+                m_existingCache.erase(previous);
+                if (image.size() == cached.size && image.lastModified(utc).toMSecsSinceEpoch() == cached.modifiedMSecs) {
+                    const QString sidecarName = image.completeBaseName() + ".txt";
+                    auto sidecar = sidecars.constFind(sidecarName.toCaseFolded());
+                    qint64 sidecarSize = -1;
+                    qint64 sidecarModified = 0;
+                    if (sidecar != sidecars.cend()) {
+                        // Let the filesystem resolve case variants, including case-sensitive folders.
+                        const auto info = sidecar->fileName() == sidecarName
+                            ? *sidecar : QFileInfo(QDir(folder).filePath(sidecarName));
+                        if (info.exists()) {
+                            sidecarSize = info.size();
+                            sidecarModified = info.lastModified(utc).toMSecsSinceEpoch();
+                        }
+                    }
+                    if (sidecarSize == cached.sidecarSize && sidecarModified == cached.sidecarModifiedMSecs)
+                        continue;
+                }
+            }
+            cacheNeedsSave = true;
+            batch.append(MetadataReader::read(filePath, m_rootPath));
             if (batch.size() >= batchThreshold) {
                 emit batchFound(batch);
                 batch.clear();
-                batch.reserve(256);
-                if (batchThreshold < 128) {
-                    batchThreshold = (batchThreshold == 16) ? 48 : 128;
-                }
+                batchThreshold = 128;
             }
         }
-
-        if (idx % 60 == 0 || idx == totalFiles - 1) {
-            qreal prog = static_cast<qreal>(idx + 1) / static_cast<qreal>(totalFiles);
-            QFileInfo fi(filePath);
-            emit progress(totalFound, fi.dir().dirName(), prog, totalFiles);
-        }
     }
 
-    if (!batch.isEmpty() && !m_cancelRequested) {
-        emit batchFound(batch);
-    }
-
-    emit finished(totalFiles);
+    if (m_cancelRequested) return;
+    if (!m_existingCache.isEmpty()) emit filesRemoved(m_existingCache.keys());
+    if (!batch.isEmpty()) emit batchFound(batch);
+    emit scanFinished(cacheNeedsSave || !m_existingCache.isEmpty());
 }
 
 // ================= GalleryModel =================
@@ -190,13 +198,19 @@ GalleryModel::GalleryModel(TagAutocomplete* tagAuto, QObject* parent)
     });
     connect(&m_layoutWatcher, &QFutureWatcher<LayoutResult>::finished, this, [this]() {
         if (m_runningLayoutGeneration != m_layoutGeneration) { requestLayout(); return; }
-        m_layout = m_layoutWatcher.result();
-        setLayoutHeight(m_layout.height);
-        updateViewport();
+        applyLayout(m_layoutWatcher.result());
     });
     connect(&m_cacheWatcher, &QFutureWatcher<bool>::finished, this, [this]() {
         if (!m_cacheWatcher.result()) emit operationFailed(t("backend.message_1", "Could not save the metadata cache."));
         startCacheSave();
+    });
+    m_cacheSaveTimer.setSingleShot(true);
+    m_cacheSaveTimer.setInterval(750);
+    connect(&m_cacheSaveTimer, &QTimer::timeout, this, &GalleryModel::startCacheSave);
+    connect(&m_deleteWatcher, &QFutureWatcher<DeletionResult>::finished, this, [this]() {
+        applyDeletion(m_deleteWatcher.result());
+        m_isDeleting = false;
+        emit isDeletingChanged();
     });
     if (m_tagAuto) connect(m_tagAuto, &TagAutocomplete::csvLoadedChanged, this, &GalleryModel::applyFilter);
 }
@@ -204,6 +218,13 @@ GalleryModel::GalleryModel(TagAutocomplete* tagAuto, QObject* parent)
 GalleryModel::~GalleryModel()
 {
     m_viewTimer.stop();
+    m_cacheSaveTimer.stop();
+    m_deleteWatcher.waitForFinished();
+    if (m_isDeleting && !m_isLoading && m_deleteWatcher.isFinished()) {
+        const auto removed = m_deleteWatcher.result().removed;
+        if (m_allImages.removeIf([&removed](const auto& image) { return removed.contains(image.filePath); }))
+            requestCacheSave(true);
+    }
     cancelScan();
     for (auto* worker : std::as_const(m_scanners)) {
         disconnect(worker, nullptr, this, nullptr);
@@ -364,6 +385,7 @@ void GalleryModel::cancelScan()
 
 void GalleryModel::openFolder(const QString& folderPath)
 {
+    if (m_isDeleting) return;
     const QString local = folderPath.startsWith("file:") ? QUrl(folderPath).toLocalFile() : folderPath;
     const QString path = QDir::cleanPath(QFileInfo(local).absoluteFilePath());
     if (!QDir(path).exists()) {
@@ -371,7 +393,10 @@ void GalleryModel::openFolder(const QString& folderPath)
         return;
     }
     cancelScan();
+    m_cacheSaveTimer.stop();
+    startCacheSave();
     ++m_viewGeneration;
+    m_appliedViewGeneration = m_viewGeneration;
     ++m_layoutGeneration;
     m_viewTimer.stop();
     m_currentFolder = path;
@@ -387,6 +412,9 @@ void GalleryModel::openFolder(const QString& folderPath)
     m_selectedImage.clear();
     m_groups.clear();
     m_topTags.clear();
+    m_filteredTagCounts.clear();
+    m_libraryTags.clear();
+    m_libraryTagNames.clear();
     m_subfolderCounts.clear();
     m_modelCounts.clear();
     m_subfolderList = {"All"};
@@ -398,6 +426,10 @@ void GalleryModel::openFolder(const QString& folderPath)
     m_displayedCount = 120;
     ++m_selectionEpoch;
     endResetModel();
+    if (m_isFiltering) {
+        m_isFiltering = false;
+        emit isFilteringChanged();
+    }
     updateViewport();
     m_isLoading = true;
     m_scanProgress = 0;
@@ -420,10 +452,15 @@ void GalleryModel::openFolder(const QString& folderPath)
 
 void GalleryModel::startScanner(bool readCache)
 {
+    const bool wasLoading = m_isLoading;
     m_isLoading = true;
+    m_scanProgress = 0;
     m_scanStatus = t("backend.message_3", "Scanning directory tree...");
-    emit isLoadingChanged();
-    emit scanStatusChanged();
+    if (!wasLoading) {
+        emit isLoadingChanged();
+        emit scanProgressChanged();
+        emit scanStatusChanged();
+    }
     QHash<QString, ScannerWorker::CachedFileInfo> cache;
     if (!readCache) {
         for (const auto& image : m_allImages)
@@ -436,7 +473,11 @@ void GalleryModel::startScanner(bool readCache)
     m_scanners.insert(worker);
     const auto generation = m_scanGeneration;
     connect(worker, &ScannerWorker::cacheReady, this, [this, generation](const auto& images) {
-        if (generation == m_scanGeneration) onBatchFound(images);
+        if (generation != m_scanGeneration || images.isEmpty()) return;
+        m_allImages = images;
+        rebuildPathIndex();
+        applyFilter();
+        if (m_viewTimer.isActive()) startViewCalculation();
     });
     connect(worker, &ScannerWorker::batchFound, this, [this, generation](const auto& batch) {
         if (generation == m_scanGeneration) onBatchFound(batch);
@@ -444,11 +485,11 @@ void GalleryModel::startScanner(bool readCache)
     connect(worker, &ScannerWorker::filesRemoved, this, [this, generation](const auto& paths) {
         if (generation == m_scanGeneration) onFilesRemoved(paths);
     });
-    connect(worker, &ScannerWorker::progress, this, [this, generation](int n, const QString& folder, qreal ratio, int total) {
-        if (generation == m_scanGeneration) onProgress(n, folder, ratio, total);
+    connect(worker, &ScannerWorker::progress, this, [this, generation](int count, const QString& folder) {
+        if (generation == m_scanGeneration) onProgress(count, folder);
     });
-    connect(worker, &ScannerWorker::finished, this, [this, generation](int total) {
-        if (generation == m_scanGeneration) onScanFinished(total);
+    connect(worker, &ScannerWorker::scanFinished, this, [this, generation](bool cacheNeedsSave) {
+        if (generation == m_scanGeneration) onScanFinished(cacheNeedsSave);
     });
     connect(worker, &QThread::finished, this, [this, worker]() {
         m_scanners.remove(worker);
@@ -471,26 +512,20 @@ void GalleryModel::onBatchFound(const QList<ImageMetadata>& batch)
     applyFilter();
 }
 
-void GalleryModel::onProgress(int count, const QString& currentFolder, qreal progressRatio, int totalFiles)
+void GalleryModel::onProgress(int count, const QString& currentFolder)
 {
-    m_scanProgress = progressRatio;
-    m_scanStatus = t("backend.message_21", "Indexing: %1 / %2 files (%3%) - %4")
-        .arg(count)
-        .arg(totalFiles)
-        .arg(qRound(progressRatio * 100))
-        .arg(currentFolder);
-    emit scanProgressChanged();
+    m_scanStatus = QStringLiteral("%1 %2 · %3").arg(t("status.scanning", "Scanning..."))
+        .arg(QLocale().toString(count), currentFolder);
     emit scanStatusChanged();
 }
 
-void GalleryModel::onScanFinished(int)
+void GalleryModel::onScanFinished(bool cacheNeedsSave)
 {
     m_isLoading = false;
     m_scanProgress = 1;
     m_scanStatus = t("backend.message_4", "Library indexed: %1 items").arg(m_allImages.size());
-    m_viewTimer.stop();
-    startViewCalculation();
-    requestCacheSave();
+    if (m_viewTimer.isActive()) startViewCalculation();
+    if (cacheNeedsSave) requestCacheSave();
     emit isLoadingChanged();
     emit scanProgressChanged();
     emit scanStatusChanged();
@@ -664,15 +699,29 @@ GalleryModel::ViewSnapshot GalleryModel::viewSnapshot() const
 void GalleryModel::startViewCalculation()
 {
     if (m_viewWatcher.isRunning()) return;
+    m_viewTimer.stop();
     m_runningViewGeneration = m_viewGeneration;
     auto snapshot = viewSnapshot();
     if (snapshot.images.size() <= 256) { applyView(computeView(snapshot)); return; }
     m_viewWatcher.setFuture(QtConcurrent::run([snapshot]() { return computeView(snapshot); }));
 }
 
-void GalleryModel::applyView(ViewResult result)
+void GalleryModel::applyView(ViewResult result, const QList<int>& imageRemap)
 {
     beginResetModel();
+    if (!imageRemap.isEmpty()) {
+        m_allImages.removeIf([&](const auto& image) {
+            return imageRemap.at(m_pathIndex.value(image.filePath)) < 0;
+        });
+        for (auto it = m_pathIndex.begin(); it != m_pathIndex.end();) {
+            const int updatedIndex = imageRemap.at(it.value());
+            if (updatedIndex < 0) it = m_pathIndex.erase(it);
+            else {
+                it.value() = updatedIndex;
+                ++it;
+            }
+        }
+    }
     m_filteredIndices = std::move(result.indices);
     m_groups = std::move(result.groups);
     m_subfolderCounts = std::move(result.folderCounts);
@@ -681,18 +730,19 @@ void GalleryModel::applyView(ViewResult result)
     m_subfolderList.removeDuplicates();
     m_availableModels = {"All"}; m_availableModels.append(m_modelCounts.keys());
     m_topTags = std::move(result.topTags);
+    m_filteredTagCounts = std::move(result.filteredTagCounts);
+    m_libraryTags = std::move(result.libraryTags);
+    m_libraryTagNames = std::move(result.libraryTagNames);
     m_columnsDirty = true;
     m_groupColumnsDirty = true;
     m_groupColumnCache.clear();
     m_groupCachedTotalCols.clear();
-    if (m_tagAuto) m_tagAuto->replaceLibraryTags(result.libraryTags, result.libraryTagNames);
+    if (m_tagAuto) m_tagAuto->replaceLibraryTags(m_libraryTags, m_libraryTagNames);
     reconcileSelection();
     endResetModel();
+    // The replacement layout may be asynchronous. Keep the scroll range until it is ready.
+    m_appliedViewGeneration = m_viewGeneration;
     m_layout = {};
-    setLayoutHeight(0);
-    updateViewport();
-    m_isFiltering = false;
-    emit isFilteringChanged();
     emit selectionChanged();
     emit countChanged();
     emit tagsChanged();
@@ -707,7 +757,8 @@ void GalleryModel::applyView(ViewResult result)
 void GalleryModel::rebuildPathIndex()
 {
     m_pathIndex.clear();
-    for (int i = 0; i < m_allImages.size(); ++i) m_pathIndex.insert(m_allImages[i].filePath, i);
+    m_pathIndex.reserve(m_allImages.size());
+    for (int i = 0; i < m_allImages.size(); ++i) m_pathIndex.insert(m_allImages.at(i).filePath, i);
 }
 
 QString GalleryModel::pathAt(int filteredIndex) const
@@ -726,10 +777,13 @@ int GalleryModel::indexForPath(const QString& path) const
 
 void GalleryModel::reconcileSelection()
 {
-    QSet<QString> visible;
-    for (int index : m_filteredIndices) visible.insert(m_allImages[index].filePath);
-    m_selectedPaths.intersect(visible);
-    if (!visible.contains(m_lastSelectedAnchor)) m_lastSelectedAnchor.clear();
+    if (!m_selectedPaths.isEmpty()) {
+        QSet<QString> visible;
+        for (int index : std::as_const(m_filteredIndices)) visible.insert(m_allImages.at(index).filePath);
+        m_selectedPaths.intersect(visible);
+    }
+    if (!m_lastSelectedAnchor.isEmpty() && indexForPath(m_lastSelectedAnchor) < 0)
+        m_lastSelectedAnchor.clear();
     const QString inspected = m_selectedImage.value("filePath").toString();
     int index = inspected.isEmpty() ? -1 : indexForPath(inspected);
     if (index >= 0) {
@@ -818,7 +872,6 @@ GalleryModel::ViewResult GalleryModel::computeView(const ViewSnapshot& snapshot)
     return true;
 
     };
-    QHash<QString, int> filteredTags;
     for (int i = 0; i < snapshot.images.size(); ++i) {
         const auto& image = snapshot.images[i];
         result.folderCounts[image.relativeDir]++;
@@ -826,29 +879,18 @@ GalleryModel::ViewResult GalleryModel::computeView(const ViewSnapshot& snapshot)
         bool match = matches(image);
         if (match) result.indices.append(i);
         for (const auto& raw : image.tags) {
-            QString canon = raw.trimmed().toLower(); canon.replace(' ', '_');
+            const QString canon = canonicalTag(raw);
             if (canon.isEmpty()) continue;
             if (!result.libraryTags.contains(canon)) {
                 result.libraryTags.insert(canon, {raw, MetadataReader::inferTagCategory(raw), 0});
                 result.libraryTagNames.append(raw.toLower());
             }
             result.libraryTags[canon].count++;
-            if (match) filteredTags[canon]++;
+            if (match) result.filteredTagCounts[canon]++;
         }
     }
     result.folderCounts["All"] = snapshot.images.size();
-    QList<QPair<QString,int>> sorted;
-    for (auto it=filteredTags.begin(); it!=filteredTags.end(); ++it) sorted.append({it.key(),it.value()});
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-        return a.second == b.second ? a.first < b.first : a.second > b.second;
-    });
-    for (const auto& pair : sorted) {
-        const auto& tag = result.libraryTags[pair.first];
-        const QVariantMap item{{"name", tag.name}, {"category", tag.category}, {"count", pair.second},
-                               {"color", TagAutocomplete::getCategoryColor(tag.category)}};
-        if (result.topTags[-1].size() < 1000) result.topTags[-1].append(item);
-        if (result.topTags[tag.category].size() < 1000) result.topTags[tag.category].append(item);
-    }
+    result.topTags = topTags(result.filteredTagCounts, result.libraryTags);
 
     std::stable_sort(result.indices.begin(), result.indices.end(), [&](int a, int b) {
         const auto& itemA = snapshot.images[a];
@@ -1019,6 +1061,26 @@ GalleryModel::ViewResult GalleryModel::computeView(const ViewSnapshot& snapshot)
     return result;
 }
 
+QHash<int, QVariantList> GalleryModel::topTags(const QHash<QString, int>& counts, const QMap<QString, TagInfo>& libraryTags)
+{
+    QList<QPair<QString, int>> sorted;
+    sorted.reserve(counts.size());
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+        sorted.append({it.key(), it.value()});
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        return a.second == b.second ? a.first < b.first : a.second > b.second;
+    });
+    QHash<int, QVariantList> result;
+    for (const auto& pair : sorted) {
+        const auto tag = libraryTags.value(pair.first);
+        const QVariantMap item{{"name", tag.name}, {"category", tag.category}, {"count", pair.second},
+                               {"color", TagAutocomplete::getCategoryColor(tag.category)}};
+        if (result[-1].size() < 1000) result[-1].append(item);
+        if (result[tag.category].size() < 1000) result[tag.category].append(item);
+    }
+    return result;
+}
+
 void GalleryModel::selectImage(int filteredIndex)
 {
     QMutexLocker locker(&m_mutex);
@@ -1064,12 +1126,39 @@ QString sidecarPath(const QString& image) {
 }
 bool sharesSidecar(const QString& image) {
     const QFileInfo info(image);
-    const auto files = QDir(info.absolutePath()).entryInfoList(QDir::Files);
-    const QStringList suffixes{"png","jpg","jpeg","webp","bmp","jfif"};
-    for (const auto& other : files) {
-        if (other.absoluteFilePath() != info.absoluteFilePath() &&
-            other.completeBaseName().compare(info.completeBaseName(), Qt::CaseInsensitive)==0 &&
-            suffixes.contains(other.suffix().toLower())) return true;
+    static const QSet<QString> suffixes{"png", "jpg", "jpeg", "webp", "bmp", "jfif"};
+    const QString baseName = info.completeBaseName();
+    const QString originalName = info.fileName();
+    auto isSibling = [&](const QFileInfo& other) {
+        return other.fileName() != originalName &&
+               other.completeBaseName().compare(baseName, Qt::CaseInsensitive) == 0 &&
+               suffixes.contains(other.suffix().toLower());
+    };
+#ifdef Q_OS_WIN
+    QString pattern = QDir::toNativeSeparators(info.absolutePath() + "/" + baseName + ".*");
+    if (pattern.startsWith(QStringLiteral(R"(\\)")))
+        pattern = QStringLiteral(R"(\\?\UNC\)") + pattern.mid(2);
+    else
+        pattern.prepend(QStringLiteral(R"(\\?\)"));
+    WIN32_FIND_DATAW entry;
+    const HANDLE search = FindFirstFileW(reinterpret_cast<const wchar_t*>(pattern.utf16()), &entry);
+    if (search != INVALID_HANDLE_VALUE) {
+        bool shared = false;
+        do {
+            if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN)) continue;
+            const QFileInfo other(QDir(info.absolutePath()), QString::fromWCharArray(entry.cFileName));
+            if (isSibling(other) && other.isFile()) {
+                shared = true;
+                break;
+            }
+        } while (FindNextFileW(search, &entry));
+        FindClose(search);
+        return shared;
+    }
+#endif
+    QDirIterator files(info.absolutePath(), QDir::Files);
+    while (files.hasNext()) {
+        if (isSibling(files.nextFileInfo())) return true;
     }
     return false;
 }
@@ -1094,48 +1183,73 @@ bool moveImagePair(const QString& source, const QString& target, QString& error,
     }
     return true;
 }
-bool deleteImagePair(const QString& source, bool trash, QString& error, const GalleryModel& i18n) {
+template<typename Operation>
+bool deleteWithRetry(const QString& path, Operation operation)
+{
+    if (operation()) return true;
+#ifdef Q_OS_WIN
+    // Windows may briefly deny deletion while a thumbnail reader has the file open.
+    for (const unsigned long delay : {20UL, 40UL}) {
+        if (!QFile::exists(path)) break;
+        QThread::msleep(delay);
+        if (operation()) return true;
+    }
+#else
+    Q_UNUSED(path);
+#endif
+    return false;
+}
+
+bool deleteImagePair(const QString& source, bool trash, QString& error, const QHash<QString, QString>& translations) {
+    auto tr = [&translations](const QString& key, const QString& fallback) {
+        return translations.value(key, fallback);
+    };
     const QFileInfo image(source);
     const QString txt = sidecarPath(source);
     const bool hasTxt = QFile::exists(txt) && !sharesSidecar(source);
     if (trash) {
-        if (!QFile::moveToTrash(source)) {
-            error = i18n.t("backend.message_9", "Could not move the image to the recycle bin: %1").arg(source);
+        if (!deleteWithRetry(source, [&] { return QFile::moveToTrash(source); })) {
+            error = tr("backend.message_9", "Could not move the image to the recycle bin: %1").arg(source);
             return false;
         }
-        if (hasTxt && !QFile::moveToTrash(txt))
-            error = i18n.t("backend.message_10", "The image was moved to the recycle bin, but its text file remains at %1").arg(txt);
+        if (hasTxt && !deleteWithRetry(txt, [&] { return QFile::moveToTrash(txt); }))
+            error = tr("backend.message_10", "The image was moved to the recycle bin, but its text file remains at %1").arg(txt);
         return true;
     }
-    QTemporaryDir stage(AppPaths::temporaryDirectory("galIMV") + "/delete-XXXXXX");
-    if (!stage.isValid()) { error = i18n.t("backend.message_11", "Could not prepare deletion of %1").arg(source); return false; }
-    const QString stagedImage = stage.filePath(image.fileName());
-    const QString stagedTxt = stage.filePath(QFileInfo(txt).fileName());
-    if (!QFile::rename(source,stagedImage)) {
-        error = i18n.t("backend.message_12", "Could not delete %1").arg(source); return false;
-    }
-    stage.setAutoRemove(false);
-    if (hasTxt && !QFile::rename(txt,stagedTxt)) {
-        const bool restored = QFile::rename(stagedImage,source);
-        QDir().rmdir(stage.path());
-        error = restored ? i18n.t("backend.message_13", "Could not delete the associated text file: %1").arg(txt)
-                         : i18n.t("backend.message_14", "Deletion failed. The original image remains at %1").arg(stagedImage);
+    if (!hasTxt) {
+        if (deleteWithRetry(source, [&] { return QFile::remove(source); })) return true;
+        error = tr("backend.message_12", "Could not delete %1").arg(source);
         return false;
     }
-    // Disable automatic cleanup: a failed operation must never silently destroy staged originals.
+    // Stage on the original volume so a rename never copies the image.
+    QTemporaryDir stage(image.absolutePath() + "/.galimv-delete-XXXXXX");
+    if (!stage.isValid()) { error = tr("backend.message_11", "Could not prepare deletion of %1").arg(source); return false; }
+    const QString stagedImage = stage.filePath(image.fileName() + ".pending");
+    const QString stagedTxt = stage.filePath(QFileInfo(txt).fileName() + ".pending");
+    if (!deleteWithRetry(source, [&] { return QFile::rename(source, stagedImage); })) {
+        error = tr("backend.message_12", "Could not delete %1").arg(source); return false;
+    }
+    // A failed operation must never silently destroy staged originals.
     stage.setAutoRemove(false);
+    if (!deleteWithRetry(txt, [&] { return QFile::rename(txt, stagedTxt); })) {
+        const bool restored = QFile::rename(stagedImage,source);
+        QDir().rmdir(stage.path());
+        error = restored ? tr("backend.message_13", "Could not delete the associated text file: %1").arg(txt)
+                         : tr("backend.message_14", "Deletion failed. The original image remains at %1").arg(stagedImage);
+        return false;
+    }
     if (QFile::remove(stagedImage)) {
-        if (!hasTxt || QFile::remove(stagedTxt)) { QDir().rmdir(stage.path()); return true; }
+        if (QFile::remove(stagedTxt)) { QDir().rmdir(stage.path()); return true; }
         QFile::rename(stagedTxt,txt);
         QDir().rmdir(stage.path());
-        error = i18n.t("backend.message_15", "The image was deleted, but the associated text file could not be deleted: %1").arg(txt);
+        error = tr("backend.message_15", "The image was deleted, but the associated text file could not be deleted: %1").arg(txt);
         return true; // The caller must remove the deleted image from the library.
     }
     const bool restoredImage = QFile::rename(stagedImage,source);
-    const bool restoredText = !hasTxt || QFile::rename(stagedTxt,txt);
+    const bool restoredText = QFile::rename(stagedTxt,txt);
     QDir().rmdir(stage.path());
-    error = restoredImage && restoredText ? i18n.t("backend.message_16", "Deletion failed; the original files were restored: %1").arg(source)
-                                         : i18n.t("backend.message_17", "Deletion failed. Some original files remain in %1").arg(stage.path());
+    error = restoredImage && restoredText ? tr("backend.message_16", "Deletion failed; the original files were restored: %1").arg(source)
+                                         : tr("backend.message_17", "Deletion failed. Some original files remain in %1").arg(stage.path());
     return false;
 }
 }
@@ -1147,31 +1261,7 @@ bool GalleryModel::deleteImage(int filteredIndex, bool useTrash)
 
 bool GalleryModel::deleteFile(const QString& path, bool useTrash)
 {
-    const QString source = localPath(path);
-    if (path.isEmpty() || !m_pathIndex.contains(source)) {
-        emit operationFailed(t("backend.message_18", "The selected image is no longer in the library."));
-        return false;
-    }
-    m_resumeScan = m_resumeScan || m_isLoading;
-    cancelScan();
-    QString error;
-    bool success = deleteImagePair(source,useTrash,error,*this);
-    if (!error.isEmpty()) emit operationFailed(error);
-    if (success) {
-        m_selectedPaths.remove(source);
-        if (m_fileBatch) m_removedPaths.insert(source);
-        else {
-            beginResetModel();
-            m_filteredIndices.clear();
-            m_allImages.removeAt(m_pathIndex.value(source));
-            endResetModel();
-            finishFileChanges();
-        }
-    } else if (!m_fileBatch) {
-        if (!QFile::exists(source)) { m_resumeScan = true; onFilesRemoved({source}); }
-        else if (m_resumeScan) finishFileChanges();
-    }
-    return success;
+    return deleteFiles({path}, useTrash) == 1;
 }
 
 bool GalleryModel::moveImage(int filteredIndex, const QString& destinationFolder)
@@ -1181,6 +1271,7 @@ bool GalleryModel::moveImage(int filteredIndex, const QString& destinationFolder
 
 bool GalleryModel::moveFile(const QString& path, const QString& destinationFolder)
 {
+    if (m_isDeleting) return false;
     const QString source = localPath(path), destination = localPath(destinationFolder);
     if (path.isEmpty() || destinationFolder.isEmpty() || !m_pathIndex.contains(source)) {
         emit operationFailed(t("backend.message_19", "The selected image or destination is no longer available."));
@@ -1227,10 +1318,10 @@ void GalleryModel::finishFileChanges()
     ++m_layoutGeneration;
     rebuildPathIndex();
     m_groups.clear();
-    m_layout = {}; setLayoutHeight(0);
+    m_layout = {};
     updateViewport();
     applyFilter();
-    requestCacheSave();
+    if (!m_isLoading && !m_resumeScan) requestCacheSave();
     if (m_resumeScan) {
         m_resumeScan = false;
         const auto generation = m_scanGeneration;
@@ -1256,7 +1347,7 @@ void GalleryModel::setViewport(qreal top, qreal height, qreal width, int columns
 void GalleryModel::requestLayout()
 {
     ++m_layoutGeneration;
-    if (m_layoutWatcher.isRunning()) return;
+    if (m_layoutWatcher.isRunning() || m_appliedViewGeneration != m_viewGeneration) return;
     const auto images=m_allImages;
     const auto indices=m_filteredIndices;
     const auto groups=m_groups;
@@ -1288,21 +1379,34 @@ void GalleryModel::requestLayout()
             append(rows);
         } else {
             for (const auto& group : groups) {
-                offset+=12;
                 result.headers.append(QVariantMap{{"id",group.id},{"key",group.key},{"title",group.title},
-                    {"count",group.filteredIndices.size()},{"groupIndex",group.groupIndex},{"headerY",offset}});
-                offset+=46;
-                if (!collapsed.value(group.id).toBool()) append(group.filteredIndices);
-                offset+=20;
+                    {"count",group.filteredIndices.size()},{"groupIndex",group.groupIndex},
+                    {"headerY",offset},{"headerHeight",GroupHeaderHeight}});
+                offset += GroupHeaderHeight + 8;
+                if (!collapsed.value(group.id).toBool()) {
+                    append(group.filteredIndices);
+                    offset += 16;
+                }
             }
         }
         result.height=offset+60;
         return result;
     };
     if (indices.size()<=256) {
-        m_layout=calculate(); setLayoutHeight(m_layout.height); updateViewport();
+        applyLayout(calculate());
     } else {
         m_layoutWatcher.setFuture(QtConcurrent::run(calculate));
+    }
+}
+
+void GalleryModel::applyLayout(LayoutResult result)
+{
+    m_layout = std::move(result);
+    setLayoutHeight(m_layout.height);
+    updateViewport();
+    if (m_isFiltering && m_appliedViewGeneration == m_viewGeneration) {
+        m_isFiltering = false;
+        emit isFilteringChanged();
     }
 }
 
@@ -1327,7 +1431,7 @@ QVariantMap GalleryModel::cardGeometry(int filteredIndex) const
         for (const auto& header : m_layout.headers) {
             const auto info = header.toMap();
             if (info.value("id").toString() == group.id)
-                return {{"y", info.value("headerY")}, {"height", 38}, {"groupId", group.id}};
+                return {{"y", info.value("headerY")}, {"height", GroupHeaderHeight}, {"groupId", group.id}};
         }
     }
     return {};
@@ -1335,6 +1439,7 @@ QVariantMap GalleryModel::cardGeometry(int filteredIndex) const
 
 void GalleryModel::updateViewport()
 {
+    if (m_isFiltering && m_layout.columns.isEmpty()) return;
     const qreal first=std::max(qreal(0),m_viewTop-400), last=m_viewTop+m_viewHeight+400;
     QVariantList cards, headers;
     for (const auto& column : m_layout.columns) {
@@ -1343,7 +1448,7 @@ void GalleryModel::updateViewport()
         });
         for (;item!=column.end() && item->y<=last;++item) {
             if (item->index<0 || item->index>=m_filteredIndices.size()) continue;
-            const auto& image=m_allImages[m_filteredIndices[item->index]];
+            const auto& image=m_allImages.at(m_filteredIndices.at(item->index));
             cards.append(QVariantMap{{"filteredIndex",item->index},{"url",QUrl::fromLocalFile(image.filePath)},
                 {"filePath",image.filePath},{"fileName",image.fileName},{"aspectRatio",image.aspectRatio},
                 {"imgWidth",image.dimensions.width()},{"imgHeight",image.dimensions.height()},
@@ -1351,9 +1456,12 @@ void GalleryModel::updateViewport()
                 {"cardX",item->x},{"cardY",item->y},{"cardWidth",item->width},{"cardHeight",item->height}});
         }
     }
-    for (const auto& header : m_layout.headers) {
-        qreal y=header.toMap().value("headerY").toReal();
-        if (y+38>=first && y<=last) headers.append(header);
+    auto header = std::lower_bound(m_layout.headers.cbegin(), m_layout.headers.cend(), first,
+                                   [](const QVariant& entry, qreal top) {
+        return entry.toMap().value("headerY").toReal() + GroupHeaderHeight < top;
+    });
+    for (; header != m_layout.headers.cend() && header->toMap().value("headerY").toReal() <= last; ++header) {
+        headers.append(*header);
     }
     m_visibleCards=std::move(cards);
     m_visibleGroups=std::move(headers);
@@ -1744,26 +1852,149 @@ int GalleryModel::moveSelected(const QString& destinationFolder)
 
 int GalleryModel::deleteFiles(const QStringList& paths, bool useTrash)
 {
-    if (paths.isEmpty()) return 0;
-    beginResetModel();
-    m_filteredIndices.clear();
-    m_fileBatch = true;
-    int count = 0;
+    if (m_isDeleting) return 0;
+    const auto sources = deletionSources(paths);
+    if (sources.isEmpty()) return 0;
+    auto translations = m_fallbackEnCache;
+    translations.insert(m_translationCache);
+    const auto result = deleteOnDisk(sources, useTrash, translations);
+    applyDeletion(result);
+    return result.deleted;
+}
+
+void GalleryModel::deleteFilesAsync(const QStringList& paths, bool useTrash)
+{
+    if (m_isDeleting) return;
+    const auto sources = deletionSources(paths);
+    if (sources.isEmpty()) return;
+    auto translations = m_fallbackEnCache;
+    translations.insert(m_translationCache);
+    m_isDeleting = true;
+    emit isDeletingChanged();
+    m_deleteWatcher.setFuture(QtConcurrent::run([sources, useTrash, translations]() {
+        return deleteOnDisk(sources, useTrash, translations);
+    }));
+}
+
+QStringList GalleryModel::deletionSources(const QStringList& paths)
+{
+    QStringList sources;
+    QSet<QString> seen;
+    bool invalid = false;
     for (const auto& path : paths) {
-        if (m_removedPaths.contains(localPath(path))) continue;
-        if (deleteFile(path,useTrash)) ++count;
+        const QString source = localPath(path);
+        if (path.isEmpty() || !m_pathIndex.contains(source)) invalid = true;
+        else if (!seen.contains(source)) {
+            seen.insert(source);
+            sources.append(source);
+        }
     }
-    m_fileBatch = false;
-    m_allImages.removeIf([this](const auto& image) { return m_removedPaths.contains(image.filePath); });
-    m_removedPaths.clear();
-    endResetModel();
-    finishFileChanges();
-    return count;
+    if (invalid) emit operationFailed(t("backend.message_18", "The selected image is no longer in the library."));
+    return sources;
+}
+
+GalleryModel::DeletionResult GalleryModel::deleteOnDisk(const QStringList& sources, bool useTrash, const QHash<QString, QString>& translations)
+{
+    DeletionResult result;
+    for (const auto& source : sources) {
+        QString error;
+        const bool deleted = deleteImagePair(source, useTrash, error, translations);
+        if (deleted) ++result.deleted;
+        if (deleted || !QFile::exists(source)) result.removed.insert(source);
+        if (!error.isEmpty()) result.errors.append(error);
+    }
+    return result;
+}
+
+void GalleryModel::applyDeletion(const DeletionResult& result)
+{
+    QSet<QString> removed;
+    for (const auto& path : result.removed) {
+        if (m_pathIndex.contains(path)) removed.insert(path);
+    }
+    if (!removed.isEmpty()) {
+        if (!m_isLoading && m_appliedViewGeneration == m_viewGeneration) {
+            updateViewAfterDeletion(removed);
+            requestCacheSave(true);
+        } else {
+            m_resumeScan = m_resumeScan || m_isLoading;
+            cancelScan();
+            onFilesRemoved(removed.values());
+        }
+    }
+    for (const auto& error : result.errors) emit operationFailed(error);
+}
+
+void GalleryModel::updateViewAfterDeletion(const QSet<QString>& removed)
+{
+    QList<int> imageRemap(m_allImages.size(), 0);
+    for (const auto& path : removed) imageRemap[m_pathIndex.value(path)] = -1;
+    int nextImageIndex = 0;
+    for (int& index : imageRemap) {
+        if (index != -1) index = nextImageIndex++;
+    }
+
+    ViewResult view;
+    view.folderCounts = m_subfolderCounts;
+    view.modelCounts = m_modelCounts;
+    view.libraryTags = m_libraryTags;
+    view.libraryTagNames = m_libraryTagNames;
+    view.filteredTagCounts = m_filteredTagCounts;
+    view.indices.reserve(m_filteredIndices.size());
+    QList<int> rowRemap(m_filteredIndices.size(), -1);
+    QSet<int> removedFromView;
+    for (int row = 0; row < m_filteredIndices.size(); ++row) {
+        const int original = m_filteredIndices.at(row);
+        const int updated = imageRemap.at(original);
+        if (updated < 0) removedFromView.insert(original);
+        else {
+            rowRemap[row] = view.indices.size();
+            view.indices.append(updated);
+        }
+    }
+    for (const auto& group : std::as_const(m_groups)) {
+        GroupInfo updated{group.id, group.key, group.title, int(view.groups.size()), {}};
+        for (const int row : group.filteredIndices) {
+            if (rowRemap.at(row) >= 0) updated.filteredIndices.append(rowRemap.at(row));
+        }
+        if (!updated.filteredIndices.isEmpty()) view.groups.append(std::move(updated));
+    }
+
+    auto decrement = [](auto& counts, const QString& key) {
+        const auto it = counts.find(key);
+        if (it != counts.end() && --it.value() == 0) counts.erase(it);
+    };
+    for (const auto& path : removed) {
+        const int index = m_pathIndex.value(path);
+        const auto& image = m_allImages.at(index);
+        decrement(view.folderCounts, image.relativeDir);
+        decrement(view.modelCounts, image.modelName);
+        for (const auto& raw : image.tags) {
+            const QString tag = canonicalTag(raw);
+            auto libraryTag = view.libraryTags.find(tag);
+            if (libraryTag == view.libraryTags.end()) continue;
+            if (--libraryTag->count == 0) view.libraryTags.erase(libraryTag);
+            if (removedFromView.contains(index)) decrement(view.filteredTagCounts, tag);
+        }
+    }
+    view.folderCounts["All"] = nextImageIndex;
+    if (view.libraryTags.size() != m_libraryTags.size()) {
+        view.libraryTagNames.removeIf([&](const QString& name) {
+            return !view.libraryTags.contains(canonicalTag(name));
+        });
+    }
+    view.topTags = removedFromView.isEmpty() ? m_topTags : topTags(view.filteredTagCounts, view.libraryTags);
+    ++m_viewGeneration;
+    if (!m_isFiltering) {
+        m_isFiltering = true;
+        emit isFilteringChanged();
+    }
+    applyView(std::move(view), imageRemap);
 }
 
 int GalleryModel::moveFiles(const QStringList& paths, const QString& destinationFolder)
 {
-    if (paths.isEmpty()) return 0;
+    if (m_isDeleting || paths.isEmpty()) return 0;
     beginResetModel();
     m_filteredIndices.clear();
     m_fileBatch = true;
@@ -1972,7 +2203,7 @@ bool GalleryModel::loadCache(const QString& rootPath, QList<ImageMetadata>& outI
 {
     outImages.clear();
     QFile file(getCacheFilePath(rootPath));
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 512LL * 1024 * 1024) return false;
+    if (!file.open(QIODevice::ReadOnly)) return false;
     QDataStream stream(&file);
     stream.setVersion(QDataStream::Qt_6_5);
     quint32 magic=0, version=0;
@@ -1986,6 +2217,7 @@ bool GalleryModel::loadCache(const QString& rootPath, QList<ImageMetadata>& outI
     QList<ImageMetadata> images;
     QSet<QString> paths;
     images.reserve(count);
+    paths.reserve(count);
     for (qint64 i=0; i<count; ++i) {
         ImageMetadata image;
         stream >> image;
@@ -1999,17 +2231,21 @@ bool GalleryModel::loadCache(const QString& rootPath, QList<ImageMetadata>& outI
     return true;
 }
 
-void GalleryModel::requestCacheSave()
+void GalleryModel::requestCacheSave(bool deferred)
 {
     m_pendingCacheRoot = m_currentFolder;
     m_pendingCacheImages = m_allImages;
     m_cachePending = !m_currentFolder.isEmpty();
-    startCacheSave();
+    if (deferred) m_cacheSaveTimer.start();
+    else {
+        m_cacheSaveTimer.stop();
+        startCacheSave();
+    }
 }
 
 void GalleryModel::startCacheSave()
 {
-    if (!m_cachePending || m_cacheWatcher.isRunning()) return;
+    if (!m_cachePending || m_cacheSaveTimer.isActive() || m_cacheWatcher.isRunning()) return;
     const auto path = m_pendingCacheRoot;
     const auto images = m_pendingCacheImages;
     m_cachePending = false;

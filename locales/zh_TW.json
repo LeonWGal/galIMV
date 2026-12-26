@@ -235,6 +235,7 @@
     "key_hold_mouse": "按住滑鼠"
   },
   "ux": {
+    "deleting": "正在移除圖片…",
     "library": "圖書館",
     "search": "搜尋庫",
     "reset_filters": "重置過濾器",

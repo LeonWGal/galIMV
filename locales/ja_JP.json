@@ -235,6 +235,7 @@
     "key_hold_mouse": "マウス長押し"
   },
   "ux": {
+    "deleting": "画像を削除しています…",
     "library": "図書館",
     "search": "ライブラリを検索",
     "reset_filters": "フィルターをリセット",

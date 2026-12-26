@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(galIMV VERSION 1.2.0 LANGUAGES CXX)
+project(galIMV VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +45,11 @@ qt_add_qml_module(galIMV
     QML_FILES
         qml/main.qml
         qml/DesignSystem.js
+        qml/GalTheme.js
+        qml/GalBackdrop.qml
+        qml/GalGlass.qml
+        qml/GalSwatchGrid.qml
+        qml/GalThemeSwitch.qml qml/GalSwitchRow.qml
         qml/SurfaceSheen.qml
         qml/FrostedPanel.qml
         qml/BrandBadge.qml
@@ -130,13 +135,16 @@ qt_add_executable(galIMVRegressionTests
     src/tag_autocomplete.cpp src/tag_autocomplete.h src/gallery_model.cpp src/gallery_model.h)
 target_link_libraries(galIMVRegressionTests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test Qt6::Concurrent ZLIB::ZLIB)
 set_target_properties(galIMVRegressionTests PROPERTIES WIN32_EXECUTABLE FALSE)
-qt_add_resources(galIMVRegressionTests regression_qml PREFIX /galIMV FILES qml/main.qml qml/DesignSystem.js qml/SurfaceSheen.qml qml/FrostedPanel.qml qml/BrandBadge.qml locales/en_US.json locales/ru_RU.json)
-qt_add_resources(galIMVRegressionTests adaptive_test_icons PREFIX /galIMV FILES ${ADAPTIVE_ICON_FILES})
+qt_add_resources(galIMVRegressionTests regression_qml PREFIX /galIMV FILES
+    qml/main.qml qml/DesignSystem.js qml/GalTheme.js qml/GalBackdrop.qml qml/GalGlass.qml
+    qml/SurfaceSheen.qml qml/FrostedPanel.qml qml/BrandBadge.qml qml/GalSwatchGrid.qml qml/GalThemeSwitch.qml qml/GalSwitchRow.qml locales/en_US.json locales/ru_RU.json)
+qt_add_resources(galIMVRegressionTests adaptive_test_icons PREFIX /galIMV FILES resources/app.ico ${ADAPTIVE_ICON_FILES})
 add_test(NAME galIMV.Regressions COMMAND galIMVRegressionTests -o -,txt)
 set_tests_properties(galIMV.Regressions PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;GALIMV_TEST_GALLERY=${CMAKE_CURRENT_SOURCE_DIR}/test_gallery")
 endif()
 
 install(TARGETS galIMV RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+install(FILES resources/Tabler-LICENSE DESTINATION licenses)
 qt_generate_deploy_qml_app_script(TARGET galIMV OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
 install(SCRIPT ${deploy_script})

@@ -32,8 +32,8 @@ signals:
     void cacheReady(const QList<ImageMetadata>& images);
     void batchFound(const QList<ImageMetadata>& batch);
     void filesRemoved(const QStringList& removedPaths);
-    void progress(int count, const QString& currentFolder, qreal progressRatio, int totalFiles);
-    void finished(int totalCount);
+    void progress(int count, const QString& currentFolder);
+    void scanFinished(bool cacheNeedsSave);
 
 protected:
     void run() override;
@@ -72,6 +72,7 @@ class GalleryModel : public QAbstractListModel {
     Q_PROPERTY(int groupMode READ groupMode WRITE setGroupMode NOTIFY groupModeChanged)
     Q_PROPERTY(QVariantList groupList READ groupList NOTIFY groupListChanged)
     Q_PROPERTY(bool isFiltering READ isFiltering NOTIFY isFilteringChanged)
+    Q_PROPERTY(bool isDeleting READ isDeleting NOTIFY isDeletingChanged)
     Q_PROPERTY(QVariantList visibleCards READ visibleCards NOTIFY viewportChanged)
     Q_PROPERTY(QVariantList visibleGroups READ visibleGroups NOTIFY viewportChanged)
     Q_PROPERTY(qreal layoutHeight READ layoutHeight NOTIFY layoutHeightChanged)
@@ -160,6 +161,7 @@ public:
     Q_INVOKABLE bool moveFile(const QString& path, const QString& destinationFolder);
     Q_INVOKABLE void setViewport(qreal top, qreal height, qreal width, int columns, qreal gap, const QVariantMap& collapsedGroups);
     bool isFiltering() const { return m_isFiltering; }
+    bool isDeleting() const { return m_isDeleting; }
     QVariantList visibleCards() const { return m_visibleCards; }
     Q_INVOKABLE QVariantMap cardGeometry(int filteredIndex) const;
     QVariantList visibleGroups() const { return m_visibleGroups; }
@@ -171,6 +173,7 @@ public:
     Q_INVOKABLE int deleteSelected(bool useTrash);
     Q_INVOKABLE int moveSelected(const QString& destinationFolder);
     Q_INVOKABLE int deleteFiles(const QStringList& paths, bool useTrash);
+    Q_INVOKABLE void deleteFilesAsync(const QStringList& paths, bool useTrash);
     Q_INVOKABLE int moveFiles(const QStringList& paths, const QString& destinationFolder);
     Q_INVOKABLE void revealInExplorer(const QString& filePath);
     Q_INVOKABLE void revealSelectedInExplorer();
@@ -209,6 +212,7 @@ public:
 signals:
     void operationFailed(const QString& message);
     void isFilteringChanged();
+    void isDeletingChanged();
     void viewportChanged();
     void layoutHeightChanged();
     void isLoadingChanged();
@@ -234,8 +238,8 @@ signals:
 private slots:
     void onBatchFound(const QList<ImageMetadata>& batch);
     void onFilesRemoved(const QStringList& removedPaths);
-    void onProgress(int count, const QString& currentFolder, qreal progressRatio, int totalFiles);
-    void onScanFinished(int totalCount);
+    void onProgress(int count, const QString& currentFolder);
+    void onScanFinished(bool cacheNeedsSave);
 
 private:
     struct QueryTerm {
@@ -307,9 +311,16 @@ private:
         QMap<QString, int> folderCounts;
         QMap<QString, int> modelCounts;
         QHash<int, QVariantList> topTags;
+        QHash<QString, int> filteredTagCounts;
         QMap<QString, TagInfo> libraryTags;
         QStringList libraryTagNames;
     };
+    struct DeletionResult {
+        QSet<QString> removed;
+        QStringList errors;
+        int deleted = 0;
+    };
+    static constexpr int GroupHeaderHeight = 40;
     struct LayoutItem { int index; qreal x, y, width, height; };
     struct LayoutResult {
         QVector<QVector<LayoutItem>> columns;
@@ -325,16 +336,22 @@ private:
     };
     ViewSnapshot viewSnapshot() const;
     static ViewResult computeView(const ViewSnapshot& snapshot);
+    static QHash<int, QVariantList> topTags(const QHash<QString, int>& counts, const QMap<QString, TagInfo>& libraryTags);
     void startViewCalculation();
-    void applyView(ViewResult result);
+    void applyView(ViewResult result, const QList<int>& imageRemap = {});
     void reconcileSelection();
     void rebuildPathIndex();
-    void requestCacheSave();
+    void requestCacheSave(bool deferred = false);
     void startCacheSave();
     void requestLayout();
+    void applyLayout(LayoutResult result);
     void updateViewport();
     void setLayoutHeight(qreal height);
     void finishFileChanges();
+    QStringList deletionSources(const QStringList& paths);
+    static DeletionResult deleteOnDisk(const QStringList& sources, bool useTrash, const QHash<QString, QString>& translations);
+    void applyDeletion(const DeletionResult& result);
+    void updateViewAfterDeletion(const QSet<QString>& removed);
     void startScanner(bool loadCache);
     bool m_resumeScan = false;
     bool m_fileBatch = false;
@@ -343,14 +360,18 @@ private:
     QSet<ScannerWorker*> m_scanners;
     quint64 m_scanGeneration = 0;
     quint64 m_viewGeneration = 0;
+    quint64 m_appliedViewGeneration = 0;
     quint64 m_runningViewGeneration = 0;
     quint64 m_layoutGeneration = 0;
     quint64 m_runningLayoutGeneration = 0;
     bool m_isFiltering = false;
+    bool m_isDeleting = false;
     QTimer m_viewTimer;
+    QTimer m_cacheSaveTimer;
     QFutureWatcher<ViewResult> m_viewWatcher;
     QFutureWatcher<LayoutResult> m_layoutWatcher;
     QFutureWatcher<bool> m_cacheWatcher;
+    QFutureWatcher<DeletionResult> m_deleteWatcher;
     QString m_pendingCacheRoot;
     QList<ImageMetadata> m_pendingCacheImages;
     bool m_cachePending = false;
@@ -361,6 +382,9 @@ private:
     QVariantList m_visibleCards, m_visibleGroups;
     qreal m_layoutHeight = 0;
     QHash<int, QVariantList> m_topTags;
+    QHash<QString, int> m_filteredTagCounts;
+    QMap<QString, TagInfo> m_libraryTags;
+    QStringList m_libraryTagNames;
     mutable QHash<int, QVector<QVariantList>> m_groupColumnCache;
     mutable QHash<int, int> m_groupCachedTotalCols;
     mutable bool m_groupColumnsDirty = true;

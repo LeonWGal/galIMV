@@ -1,14 +1,16 @@
 import QtQuick
 import QtQuick.Layouts
 import "DesignSystem.js" as UI
+import "GalTheme.js" as Gal
 
 RowLayout {
     id: brand
     objectName: "viewerBrand"
-    property color accentColor: "#1677ff"
-    property color primaryColor: "#f8f8fc"
-    property color backgroundColor: "#1e1e24"
-    property string fontFamily: "Segoe UI"
+    property color accentColor: Gal.accentFor(Gal.defaultAccent).darkText
+    property color primaryColor: UI.design.colors.dark.text
+    property color backgroundColor: UI.design.colors.dark.surface
+    property color markColor: UI.design.colors.dark.selected
+    property string fontFamily: Gal.interfaceFont()
     readonly property color ink: UI.readableAccent(accentColor,backgroundColor)
     readonly property var metrics: UI.design.brand
     spacing: metrics.gap
@@ -19,9 +21,7 @@ RowLayout {
         Layout.preferredWidth: brand.metrics.markSize
         Layout.preferredHeight: brand.metrics.markSize
         radius: brand.metrics.markRadius
-        color: Qt.rgba(brand.ink.r,brand.ink.g,brand.ink.b,.10)
-        border.width: 1
-        border.color: Qt.rgba(brand.ink.r,brand.ink.g,brand.ink.b,.40)
+        color: brand.markColor
         Image {
             anchors.centerIn: parent
             width: brand.metrics.iconSize; height: width
@@ -31,12 +31,10 @@ RowLayout {
     }
     Text {
         objectName: "brandWordmark"
-        textFormat: Text.RichText
-        text: '<span style="font-weight:400;color:'+brand.ink+'">gal</span>IMV'
+        text: "galIMV"
         color: brand.primaryColor
         font.family: brand.fontFamily
-        font.pixelSize: brand.metrics.fontSize
-        font.weight: Font.Bold
-        font.letterSpacing: brand.metrics.letterSpacing
+        font.pixelSize: Gal.typography.brand
+        font.weight: Font.DemiBold
     }
 }

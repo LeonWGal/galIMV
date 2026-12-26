@@ -235,6 +235,7 @@
     "key_hold_mouse": "按住鼠标"
   },
   "ux": {
+    "deleting": "正在移除图片…",
     "library": "图书馆",
     "search": "搜索库",
     "reset_filters": "重置过滤器",

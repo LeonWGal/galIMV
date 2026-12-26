@@ -13,7 +13,9 @@ def main():
     source=module.read_text(encoding='utf-8')
     start=source.index('var design = ')+len('var design = ')
     end=source.index(';\nfunction rgb',start)
-    module.write_text(source[:start]+json.dumps(design,ensure_ascii=False,indent=2)+source[end:],encoding='utf-8',newline='\n')
+    updated = source[:start] + json.dumps(design, ensure_ascii=False, indent=2) + source[end:]
+    if updated != source:
+        module.write_text(updated, encoding='utf-8', newline='\n')
     if args.mini_root is not None:
         mini=args.mini_root.resolve()
         if not (mini/'main.py').is_file() or not (mini/'core').is_dir():

@@ -235,6 +235,7 @@
     "key_hold_mouse": "마우스 길게 누르기"
   },
   "ux": {
+    "deleting": "이미지 삭제 중…",
     "library": "도서관",
     "search": "도서관 검색",
     "reset_filters": "필터 재설정",

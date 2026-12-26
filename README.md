@@ -1,8 +1,8 @@
-<h1 align="center">galIMV Image Metadata Viewer</h1>
+<h1 align="center">galIMV 2.0.0</h1>
 
 <p align="center">Gallery edition · C++ / Qt Quick<br /><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
 
-![galIMV gallery and metadata inspector in the dark theme](docs/screenshots/readme/en/gallery-dark.png)
+![galIMV · Obsidian · Cyan](docs/screenshots/readme/en/gallery-dark.png)
 
 <p align="center">
   <img src="docs/assets/badges/cpp.svg" alt="C++20" height="26" />
@@ -22,7 +22,7 @@ Explore AI image collections and read the prompts and generation metadata stored
 
 ## Start with a collection
 
-Download the [Windows x64 release](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0). Run the single-file portable EXE, or extract the portable ZIP. For source code, see [Build from source](#build-from-source).
+Download the [previous Windows x64 build (1.2.0)](https://github.com/LeonWGal/galIMV/releases/tag/v1.2.0). Run the single-file portable EXE, or extract the portable ZIP. For version 2.0.0, see [Build from source](#build-from-source).
 
 1. Run `galIMV-1.2.0-Windows-x64-Portable.exe`, or extract the ZIP and open `galIMV.exe` from its `galIMV` folder.
 2. Select **Open** (`Ctrl+O`) and choose an image folder. The gallery scans it in the background.
@@ -46,9 +46,9 @@ The parser reads PNG text chunks, Automatic1111-style parameter text, ComfyUI AP
 
 ## Make the workspace yours
 
-Choose a dark or light theme, 12 Lobe accents, and an application icon that follows the selected accent. Glass panels and Aurora surround the gallery; seven material pairs connect backgrounds such as charcoal and faded paper. A separate pair provides pure black and white.
+Choose from 12 Lobe accents and eight pairs of undertones. The first screenshot pairs Obsidian with Cyan. The one below pairs Faded paper with Orange. Glass follows the undertone. You can turn glass and Aurora on or off independently.
 
-![galIMV light theme with faded-paper background and Aurora](docs/screenshots/readme/en/gallery-light.png)
+![galIMV · Faded paper · Orange](docs/screenshots/readme/en/gallery-light.png)
 
 ![Material undertones and accent colors in galIMV settings](docs/screenshots/readme/en/appearance.png)
 

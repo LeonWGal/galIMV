@@ -235,6 +235,7 @@
     "key_hold_mouse": "Muisknop ingedrukt"
   },
   "ux": {
+    "deleting": "Afbeeldingen verwijderen…",
     "library": "Bibliotheek",
     "search": "Bibliotheek doorzoeken",
     "reset_filters": "Filters resetten",

@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
     AppPaths::configureTemporaryFiles("galIMV");
     QGuiApplication app(argc, argv);
     app.setApplicationName("galIMV");
-    app.setApplicationVersion("1.2.0");
+    app.setApplicationVersion("2.0.0");
     app.setApplicationDisplayName("galIMV");
     app.setOrganizationName("LeonWGal");
     app.setWindowIcon(QIcon(":/galIMV/resources/app.ico"));
